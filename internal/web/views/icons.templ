@@ -1,0 +1,72 @@
+package views
+
+import "strconv"
+
+// icon draws a 24×24 line icon at the given size.
+templ icon(name string, size int) {
+	<svg
+		width={ strconv.Itoa(size) }
+		height={ strconv.Itoa(size) }
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="2"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		aria-hidden="true"
+	>
+		switch name {
+			case "check":
+				<path d="M20 6 9 17l-5-5"></path>
+			case "x":
+				<path d="M18 6 6 18M6 6l12 12"></path>
+			case "plus":
+				<path d="M12 5v14M5 12h14"></path>
+			case "chevron-left":
+				<path d="m15 18-6-6 6-6"></path>
+			case "chevron-right":
+				<path d="m9 18 6-6-6-6"></path>
+			case "bag":
+				<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+				<path d="M3 6h18M16 10a4 4 0 0 1-8 0"></path>
+			case "cart":
+				<circle cx="8" cy="21" r="1"></circle>
+				<circle cx="19" cy="21" r="1"></circle>
+				<path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"></path>
+			case "clock":
+				<circle cx="12" cy="12" r="10"></circle>
+				<path d="M12 6v6l4 2"></path>
+			case "undo":
+				<path d="M9 14 4 9l5-5"></path>
+				<path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
+			case "logout":
+				<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"></path>
+			case "wallet":
+				<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path>
+				<path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path>
+			case "list":
+				<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path>
+			case "search":
+				<circle cx="11" cy="11" r="8"></circle>
+				<path d="m21 21-4.3-4.3"></path>
+			case "zap":
+				<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path>
+			case "hourglass":
+				<path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path>
+			case "sparkles":
+				<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"></path>
+				<path d="M19 17v4M17 19h4"></path>
+			case "trash":
+				<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+			case "basket":
+				<path d="m15 11-1 9M19 11l-4-7M2 11h20M3.5 11l1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4M4.5 15.5h15M5 11l4-7M9 11l1 9"></path>
+		}
+	</svg>
+}
+
+// avatar shows the first letter of a person's name in a stable color.
+templ avatar(userID int64, name string) {
+	if name != "" {
+		<span class={ "avatar", avatarColor(userID) } title={ name } aria-label={ name }>{ initial(name) }</span>
+	}
+}

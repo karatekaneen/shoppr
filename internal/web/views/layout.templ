@@ -1,5 +1,7 @@
 package views
 
+import "github.com/karatekaneen/shoppr/internal/store"
+
 templ layout(page Page) {
 	<!DOCTYPE html>
 	<html lang="sv">
@@ -14,13 +16,15 @@ templ layout(page Page) {
 				}
 			</title>
 			<link rel="manifest" href="/manifest.webmanifest"/>
-			<meta name="theme-color" content="#2f7d4f"/>
+			<meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)"/>
+			<meta name="theme-color" content="#0d0d0f" media="(prefers-color-scheme: dark)"/>
 			<meta name="apple-mobile-web-app-capable" content="yes"/>
 			// htmx must not "settle" class and style attributes: they are owned by
 			// Alpine (x-show, :class) and would be reset after boosted navigation.
 			<meta name="htmx-config" content={ `{"attributesToSettle":[]}` }/>
 			<link rel="icon" type="image/png" href="/static/icon-192.png"/>
 			<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
+			<link rel="preload" href="/static/inter-latin.woff2" as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href={ asset(page, "app.css") }/>
 			<script src={ asset(page, "htmx.min.js") } defer></script>
 			<script src={ asset(page, "fuzzy.js") } defer></script>
@@ -28,12 +32,22 @@ templ layout(page Page) {
 			<script src={ asset(page, "alpine.min.js") } defer></script>
 		</head>
 		<body hx-boost="true">
-			<header class="topbar">
-				<a class="brand" href="/">Shoppr</a>
+			<header class="appbar">
+				<a class="brand" href="/">
+					<span class="brand-mark">
+						@icon("bag", 13)
+					</span>
+					Shoppr
+				</a>
 				if page.User.ID != 0 {
-					<form method="post" action="/logout">
-						<button class="link" title={ "Inloggad som " + page.User.Email }>Logga ut</button>
-					</form>
+					<div class="row-end">
+						@avatar(page.User.ID, page.User.Name)
+						<form method="post" action="/logout">
+							<button class="btn ghost icon" title={ "Logga ut " + page.User.Email } aria-label="Logga ut">
+								@icon("logout", 16)
+							</button>
+						</form>
+					</div>
 				}
 			</header>
 			<main>
@@ -43,41 +57,84 @@ templ layout(page Page) {
 	</html>
 }
 
-// pageHeader shows a page title with navigation links.
-templ pageHeader(title string) {
-	<div class="page-header">
-		<h1>{ title }</h1>
-		<nav class="subnav">
-			{ children... }
-		</nav>
-	</div>
+// Tab is a section of a list.
+type Tab int
+
+const (
+	TabList Tab = iota
+	TabHistory
+	TabStats
+	TabSettings
+)
+
+// listShell wraps a page that belongs to a list with its title and tabs.
+templ listShell(page Page, list store.List, active Tab) {
+	@layout(page) {
+		<div class="page-head">
+			<a class="crumb" href="/">
+				@icon("chevron-left", 14)
+				Listor
+			</a>
+			<div class="title-row">
+				<h1>{ list.Name }</h1>
+			</div>
+			<nav class="tabs" aria-label="Lista">
+				@tabLink(ListURL(list.ID), "Lista", active == TabList)
+				@tabLink(ListURL(list.ID, "history"), "Historik", active == TabHistory)
+				@tabLink(ListURL(list.ID, "stats"), "Statistik", active == TabStats)
+				@tabLink(ListURL(list.ID, "settings"), "Inställningar", active == TabSettings)
+			</nav>
+		</div>
+		{ children... }
+	}
+}
+
+templ tabLink(href, label string, current bool) {
+	if current {
+		<a href={ templ.URL(href) } aria-current="page">{ label }</a>
+	} else {
+		<a href={ templ.URL(href) }>{ label }</a>
+	}
 }
 
 templ ErrorPage(page Page, message string) {
 	@layout(page) {
-		<section class="panel">
-			<h1>{ page.Title }</h1>
-			<p>{ message }</p>
-			<p><a href="/">Till startsidan</a></p>
-		</section>
+		<div class="center-page">
+			<div class="login">
+				<h1>{ page.Title }</h1>
+				<p class="muted">{ message }</p>
+				<a class="btn" href="/">Till startsidan</a>
+			</div>
+		</div>
 	}
 }
 
 templ LoginPage(page Page, google bool, devUser string, errorMessage string) {
 	@layout(page) {
-		<section class="panel login">
-			<h1>Logga in</h1>
-			if errorMessage != "" {
-				<p class="error">{ errorMessage }</p>
-			}
-			if google {
-				<a class="btn primary" href="/auth/google" hx-boost="false">Logga in med Google</a>
-			}
-			if devUser != "" {
-				<form method="post" action="/login/dev">
-					<button class="btn">Logga in som { devUser } (utveckling)</button>
-				</form>
-			}
-		</section>
+		<div class="center-page">
+			<section class="login">
+				<span class="brand-mark">
+					@icon("bag", 22)
+				</span>
+				<div>
+					<h1>Logga in på Shoppr</h1>
+					<p class="muted">Er gemensamma inköpslista.</p>
+				</div>
+				if errorMessage != "" {
+					<p class="error-text">{ errorMessage }</p>
+				}
+				<div class="actions">
+					if google {
+						<a class="btn block primary" href="/auth/google" hx-boost="false">Fortsätt med Google</a>
+					}
+					if devUser != "" {
+						<form method="post" action="/login/dev">
+							<button class="btn block">Logga in som { devUser }</button>
+						</form>
+						<p class="faint">Utvecklingsläge</p>
+					}
+				</div>
+			</section>
+		</div>
 	}
 }

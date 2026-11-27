@@ -3,45 +3,50 @@ package views
 import "github.com/karatekaneen/shoppr/internal/store"
 
 templ SettingsPage(page Page, list store.List, staples []store.Staple) {
-	@layout(page) {
-		@pageHeader(list.Name) {
-			<a href={ templ.URL(ListURL(list.ID)) }>← Till listan</a>
-		}
-		<section class="panel">
-			<h2>Byt namn</h2>
-			<form class="inline-form" method="post" action={ ListURL(list.ID, "rename") }>
-				<input name="name" value={ list.Name } required maxlength="100" aria-label="Namn"/>
+	@listShell(page, list, TabSettings) {
+		<section class="stack">
+			<label class="group-label" for="list-name">Namn</label>
+			<form class="field-row" method="post" action={ ListURL(list.ID, "rename") }>
+				<input class="input" id="list-name" name="name" value={ list.Name } required maxlength="100"/>
 				<button class="btn">Spara</button>
 			</form>
 		</section>
-		<section class="panel">
-			<h2>Standardvaror</h2>
-			<p class="muted">Varor som alltid ska finnas hemma. De visas som en snabb checklista när du skriver listan.</p>
-			<ul class="rows">
+		<section class="stack">
+			<div class="group-label">
+				<span>Standardvaror</span>
+				<span class="faint">Visas som snabbval när ni skriver listan</span>
+			</div>
+			<ul class="rows card">
 				for _, st := range staples {
-					<li>
-						<span>{ st.Name }</span>
+					<li class="row">
+						<span class="row-main"><span class="row-title">{ st.Name }</span></span>
 						<form method="post" action={ ListURL(list.ID, "staples", st.ID, "delete") }>
-							<button class="link danger" aria-label={ "Ta bort " + st.Name }>Ta bort</button>
+							<button class="btn ghost icon" aria-label={ "Ta bort " + st.Name } title="Ta bort">
+								@icon("x", 16)
+							</button>
 						</form>
 					</li>
 				}
-				if len(staples) == 0 {
-					<li class="muted">Inga standardvaror ännu.</li>
-				}
+				<li class="row">
+					<form class="field-row" style="flex: 1" method="post" action={ ListURL(list.ID, "staples") }>
+						<input type="hidden" name="return" value={ string(ReturnSettings) }/>
+						<input class="input" name="name" placeholder="Ny standardvara, t.ex. kaffe" required maxlength="100" aria-label="Ny standardvara"/>
+						<button class="btn">Lägg till</button>
+					</form>
+				</li>
 			</ul>
-			<form class="inline-form" method="post" action={ ListURL(list.ID, "staples") }>
-				<input type="hidden" name="return" value={ string(ReturnSettings) }/>
-				<input name="name" placeholder="T.ex. kaffe" required maxlength="100" aria-label="Ny standardvara"/>
-				<button class="btn">Lägg till</button>
-			</form>
 		</section>
-		<section class="panel">
-			<h2>Ta bort listan</h2>
-			<p class="muted">Listan tas bort tillsammans med standardvaror och all historik.</p>
-			<form method="post" action={ ListURL(list.ID, "delete") } hx-confirm={ "Ta bort " + list.Name + " och all dess historik?" }>
-				<button class="btn danger">Ta bort listan</button>
-			</form>
+		<section class="stack">
+			<div class="group-label">Ta bort</div>
+			<div class="card card-pad">
+				<p class="muted">Listan tas bort tillsammans med standardvaror och all historik. Det går inte att ångra.</p>
+				<form method="post" action={ ListURL(list.ID, "delete") } hx-confirm={ "Ta bort " + list.Name + " och all dess historik?" }>
+					<button class="btn danger">
+						@icon("trash", 15)
+						Ta bort listan
+					</button>
+				</form>
+			</div>
 		</section>
 	}
 }

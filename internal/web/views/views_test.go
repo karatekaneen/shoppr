@@ -29,8 +29,12 @@ func TestFormatting(t *testing.T) {
 	is.Equal(days(108*time.Hour), "4,5 dagar")
 	is.Equal(days(72*time.Hour), "3 dagar")
 
-	is.Equal(itemCount(1), "1 vara")
-	is.Equal(itemCount(3), "3 varor")
+	is.Equal(itemWord(1), "1 vara")
+	is.Equal(itemWord(3), "3 varor")
+	is.Equal(longDate(ctx, ts), "Måndag 2 februari")
+	is.Equal(everyNthDay(0), "Första handlingen")
+	is.Equal(everyNthDay(2.2), "ungefär varannan dag")
+	is.Equal(everyNthDay(3.4), "ungefär var 3:e dag")
 	is.Equal(ListURL(4, "items", int64(7), "toggle"), "/lists/4/items/7/toggle")
 }
 
@@ -62,5 +66,30 @@ func TestListPageEmbedsKnownNames(t *testing.T) {
 	is.True(strings.Contains(html, `<script id="known-items" type="application/json">`))
 	is.True(strings.Contains(html, `"Mjölk"`))
 	is.True(strings.Contains(html, `name="htmx-config" content="{&#34;attributesToSettle&#34;:[]}"`)) // htmx must not reset x-show
-	is.Equal(strings.Count(html, "</script>"), 5) // four asset scripts and the JSON, none from the data
+	is.Equal(strings.Count(html, "</script>"), 5)                                                     // four asset scripts and the JSON, none from the data
+}
+
+func TestNiceCeil(t *testing.T) {
+	is := is.New(t)
+	for in, want := range map[int64]int64{0: 1, 1: 1, 3: 3, 7: 8, 11: 15, 1245: 1500, 2600: 3000, 9001: 10000} {
+		is.Equal(niceCeil(in), want)
+	}
+}
+
+func TestGroupByMonth(t *testing.T) {
+	is := is.New(t)
+	ctx := WithLocation(t.Context(), time.UTC)
+	cost := int64(10000)
+	trip := func(month time.Month, day int, cost *int64) store.TripSummary {
+		return store.TripSummary{Trip: store.Trip{EndedAt: time.Date(2026, month, day, 12, 0, 0, 0, time.UTC), Cost: cost}}
+	}
+	groups := groupByMonth(ctx, []store.TripSummary{
+		trip(11, 20, &cost), trip(11, 2, nil), trip(10, 30, &cost),
+	})
+	is.Equal(len(groups), 2)
+	is.Equal(groups[0].Label, "November 2026")
+	is.Equal(len(groups[0].Trips), 2)
+	is.Equal(groups[0].Cost, int64(10000))
+	is.Equal(groups[0].CostedTrips, 1)
+	is.Equal(groups[1].Label, "Oktober 2026")
 }

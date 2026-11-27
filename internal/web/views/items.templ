@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 	"github.com/karatekaneen/shoppr/internal/store"
+	"strconv"
 )
 
 // Items renders the polled part of a list page. When the trip has changed
@@ -10,13 +11,17 @@ import (
 templ Items(v ItemsView) {
 	<div
 		id="items"
+		class="stack-lg"
 		hx-get={ fmt.Sprintf("%s?trip=%d&status=%s", ListURL(v.List.ID, "items"), v.Trip.ID, v.Trip.Status) }
 		hx-trigger="every 10s"
 		hx-swap="outerHTML"
 	>
 		if v.Trip.Status == store.TripPlanned && len(v.Staples) > 0 {
-			<section class="staples" aria-label="Standardvaror">
-				<h2>Standardvaror – tryck på det som börjar ta slut</h2>
+			<section class="stack" aria-label="Standardvaror">
+				<div class="group-label">
+					<span>Standardvaror</span>
+					<span class="faint">Tryck på det som börjar ta slut</span>
+				</div>
 				<div class="chips">
 					for _, st := range v.Staples {
 						@stapleChip(v.List, st, v.OnList[st.ID])
@@ -24,14 +29,40 @@ templ Items(v ItemsView) {
 				</div>
 			</section>
 		}
-		<ul class="items">
-			for _, it := range v.Items {
-				@item(v.List, it)
-			}
-			if len(v.Items) == 0 {
-				<li class="empty">Listan är tom.</li>
-			}
-		</ul>
+		{{ remaining, done := splitItems(v.Items) }}
+		<section class="stack">
+			<div class="group-label">
+				<span>Att handla</span>
+				<span class="faint num">{ strconv.Itoa(len(remaining)) }</span>
+			</div>
+			<ul class="rows card">
+				for _, it := range remaining {
+					@item(v.List, it)
+				}
+				if len(remaining) == 0 {
+					<li class="empty-row">
+						if len(done) > 0 {
+							Allt är avbockat.
+						} else {
+							Listan är tom. Lägg till något ovanför.
+						}
+					</li>
+				}
+			</ul>
+		</section>
+		if len(done) > 0 {
+			<section class="stack">
+				<div class="group-label">
+					<span>I korgen</span>
+					<span class="faint num">{ strconv.Itoa(len(done)) }</span>
+				</div>
+				<ul class="rows card">
+					for _, it := range done {
+						@item(v.List, it)
+					}
+				</ul>
+			</section>
+		}
 	</div>
 }
 
@@ -45,10 +76,11 @@ templ stapleChip(list store.List, st store.Staple, onList bool) {
 		disabled?={ onList }
 	>
 		if onList {
-			✓ { st.Name }
+			@icon("check", 14)
 		} else {
-			+ { st.Name }
+			@icon("plus", 14)
 		}
+		{ st.Name }
 	</button>
 }
 
@@ -62,14 +94,14 @@ templ item(list store.List, it store.Item) {
 			hx-sync="#items:replace"
 			aria-pressed={ fmt.Sprint(it.Checked) }
 		>
-			<span class="box" aria-hidden="true"></span>
+			<span class="status-icon" aria-hidden="true">
+				@icon("check", 11)
+			</span>
 			<span class="name">{ it.Name }</span>
 			if it.Quantity != "" {
 				<span class="qty">{ it.Quantity }</span>
 			}
-			if it.AddedByName != "" {
-				<span class="by">{ it.AddedByName }</span>
-			}
+			@avatar(it.AddedByID, it.AddedByName)
 		</button>
 		if !it.Checked {
 			<button
@@ -80,7 +112,9 @@ templ item(list store.List, it store.Item) {
 				hx-sync="#items:replace"
 				aria-label={ "Ta bort " + it.Name }
 				title="Ta bort"
-			>×</button>
+			>
+				@icon("x", 16)
+			</button>
 		}
 	</li>
 }
@@ -89,7 +123,7 @@ templ item(list store.List, it store.Item) {
 templ Undo(v *UndoView) {
 	<div id="undo" hx-swap-oob="true">
 		if v != nil {
-			<div class="toast" x-data="{ show: true }" x-init="setTimeout(() => show = false, 6000)" x-show="show" x-transition.opacity>
+			<div class="toast" role="status" x-data="{ show: true }" x-init="setTimeout(() => show = false, 6000)" x-show="show" x-transition.opacity>
 				<span><strong>{ v.Item.Name }</strong> avbockad</span>
 				<button
 					class="btn"
@@ -98,7 +132,10 @@ templ Undo(v *UndoView) {
 					hx-swap="outerHTML"
 					hx-sync="#items:replace"
 					@click="show = false"
-				>Ångra</button>
+				>
+					@icon("undo", 14)
+					Ångra
+				</button>
 			</div>
 		}
 	</div>

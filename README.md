@@ -15,13 +15,18 @@ A small shared shopping list for a household. Server-rendered HTML with
   Matching ignores case and diacritics, prefers word starts and consecutive
   letters, and breaks ties by how often an item is used. Pick a suggestion
   with the arrow keys and Enter, or by tapping it.
-- **Starta handling / Stoppa handling** starts and stops a shopping trip.
-  Items not checked off are moved to the next trip when a trip is stopped.
+- **Starta handling / Avsluta** starts and stops a shopping trip. Items not
+  checked off are moved to the next trip when a trip is stopped.
+- What a trip cost can optionally be entered when stopping it, and added or
+  changed afterwards from the trip's page in the history.
 - Checked items are struck through and stay on the list, with an undo button.
 - The screen is kept on during an active trip (Screen Wake Lock API).
 - The list is polled every 10 seconds so both people see each other's changes.
-- History of previous trips, purchase statistics and suggestions for new
-  staples (items bought on at least half of the last 10 trips).
+- History of previous trips grouped by month, with what each cost.
+- A statistics page: trips, money spent and time in the store, spending per
+  week, which weekdays you shop on, the most bought items, records such as the
+  fastest trip, and suggestions for new staples (items bought on at least half
+  of the last 10 trips).
 - Prepared for multiple tenants: all data is scoped to a household, which is
   hard-coded to a single one for now.
 
@@ -114,7 +119,9 @@ Whether to run the binary with systemd or in Docker is still an open question.
 
 ```
 cmd/shoppr          entry point and configuration
-internal/store      SQLite data access, migrations and statistics
+internal/store      SQLite data access, migrations and per-item statistics
+internal/insights   trip statistics for the statistics page
+internal/money      parsing and formatting of kronor
 internal/web        HTTP handlers, authentication and static files
 internal/web/views  templ components
 ```

@@ -2,15 +2,19 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
+	"github.com/karatekaneen/shoppr/internal/insights"
+	"github.com/karatekaneen/shoppr/internal/money"
 	"github.com/karatekaneen/shoppr/internal/store"
 	"github.com/karatekaneen/shoppr/internal/web/views"
 )
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, u store.User) error {
-	lists, err := s.store.Lists(r.Context(), u.HouseholdID)
+	lists, err := s.store.ListOverviews(r.Context(), u.HouseholdID)
 	if err != nil {
 		return err
 	}
@@ -222,7 +226,11 @@ func (s *Server) stopTrip(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	if _, err := s.store.StopTrip(r.Context(), u.HouseholdID, l.ID); err != nil && !isConflict(err) {
+	cost, err := parseCost(r.FormValue("cost"))
+	if err != nil {
+		return err
+	}
+	if _, err := s.store.StopTrip(r.Context(), u.HouseholdID, l.ID, cost); err != nil && !isConflict(err) {
 		return err
 	}
 	redirect(w, r, listURL(l.ID))
@@ -269,8 +277,8 @@ func (s *Server) deleteList(w http.ResponseWriter, r *http.Request, u store.User
 // stapleReturnURL picks where to go after changing staples. Only known pages
 // are allowed so the form value cannot redirect elsewhere.
 func stapleReturnURL(r *http.Request, listID int64) string {
-	if views.StapleReturn(r.FormValue("return")) == views.ReturnHistory {
-		return listURL(listID) + "/history"
+	if views.StapleReturn(r.FormValue("return")) == views.ReturnStats {
+		return listURL(listID) + "/stats"
 	}
 	return listURL(listID) + "/settings"
 }
@@ -308,12 +316,24 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request, u store.Use
 	if err != nil {
 		return err
 	}
+	trips, err := s.store.FinishedTrips(r.Context(), u.HouseholdID, l.ID)
+	if err != nil {
+		return err
+	}
+	return s.render(w, r, http.StatusOK, views.HistoryPage(s.page(u, "Historik för "+l.Name), l, trips))
+}
+
+func (s *Server) statsPage(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, err := s.listFromPath(r, u)
+	if err != nil {
+		return err
+	}
 	ctx := r.Context()
 	trips, err := s.store.FinishedTrips(ctx, u.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
-	stats, err := s.store.ItemStats(ctx, u.HouseholdID, l.ID)
+	items, err := s.store.ItemStats(ctx, u.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
@@ -321,8 +341,41 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request, u store.Use
 	if err != nil {
 		return err
 	}
-	page := s.page(u, "Historik för "+l.Name)
-	return s.render(w, r, http.StatusOK, views.HistoryPage(page, l, trips, stats, suggestions))
+	summary := insights.Summarize(trips, s.cfg.Location, time.Now())
+	page := s.page(u, "Statistik för "+l.Name)
+	return s.render(w, r, http.StatusOK, views.StatsPage(page, l, summary, items, suggestions))
+}
+
+// parseCost reads an optional amount in kronor and returns it in öre.
+func parseCost(value string) (*int64, error) {
+	ore, ok, err := money.Parse(value)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", store.ErrInvalid, err)
+	}
+	if !ok {
+		return nil, nil
+	}
+	return &ore, nil
+}
+
+func (s *Server) setTripCost(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, err := s.listFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	tripID, err := pathID(r, "trip")
+	if err != nil {
+		return err
+	}
+	cost, err := parseCost(r.FormValue("cost"))
+	if err != nil {
+		return err
+	}
+	if err := s.store.SetTripCost(r.Context(), u.HouseholdID, l.ID, tripID, cost); err != nil {
+		return err
+	}
+	redirect(w, r, views.ListURL(l.ID, "history", tripID))
+	return nil
 }
 
 func (s *Server) tripPage(w http.ResponseWriter, r *http.Request, u store.User) error {

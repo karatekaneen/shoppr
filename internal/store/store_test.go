@@ -186,7 +186,7 @@ func TestTripLifecycle(t *testing.T) {
 	_, err = s.AddItem(ctx(t), hh, l.ID, "Bröd", "", u.ID)
 	is.NoErr(err)
 
-	_, err = s.StopTrip(ctx(t), hh, l.ID)
+	_, err = s.StopTrip(ctx(t), hh, l.ID, nil)
 	is.True(err != nil) // cannot stop a trip that has not started
 
 	c.advance(time.Hour)
@@ -207,7 +207,7 @@ func TestTripLifecycle(t *testing.T) {
 	is.Equal(names(items), []string{"Bröd", "Smör", "Mjölk"}) // checked items last
 
 	c.advance(30 * time.Minute)
-	next, err := s.StopTrip(ctx(t), hh, l.ID)
+	next, err := s.StopTrip(ctx(t), hh, l.ID, nil)
 	is.NoErr(err)
 	is.Equal(next.Status, store.TripPlanned)
 	is.True(next.ID != started.ID)
@@ -335,7 +335,7 @@ func shop(t *testing.T, s *store.Store, c *clock, listID int64, items ...string)
 	_, err := s.StartTrip(ctx(t), hh, listID)
 	is.NoErr(err)
 	c.advance(24 * time.Hour)
-	_, err = s.StopTrip(ctx(t), hh, listID)
+	_, err = s.StopTrip(ctx(t), hh, listID, nil)
 	is.NoErr(err)
 }
 
@@ -398,4 +398,70 @@ func TestKnownItemNames(t *testing.T) {
 	is.NoErr(err)
 	is.Equal(len(got), 3)
 	is.Equal(got, []string{"mjölk", "Bröd", "Kaffe"}) // most used first, latest spelling wins
+}
+
+func TestTripCost(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	l, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+
+	_, err = s.StartTrip(ctx(t), hh, l.ID)
+	is.NoErr(err)
+	negative := int64(-1)
+	_, err = s.StopTrip(ctx(t), hh, l.ID, &negative)
+	is.True(err != nil) // negative costs are rejected
+
+	cost := int64(123450)
+	_, err = s.StopTrip(ctx(t), hh, l.ID, &cost)
+	is.NoErr(err)
+
+	trips, err := s.FinishedTrips(ctx(t), hh, l.ID)
+	is.NoErr(err)
+	is.Equal(len(trips), 1)
+	is.Equal(*trips[0].Cost, int64(123450))
+
+	changed := int64(99900)
+	is.NoErr(s.SetTripCost(ctx(t), hh, l.ID, trips[0].ID, &changed))
+	trip, err := s.Trip(ctx(t), hh, l.ID, trips[0].ID)
+	is.NoErr(err)
+	is.Equal(*trip.Cost, int64(99900))
+
+	is.NoErr(s.SetTripCost(ctx(t), hh, l.ID, trips[0].ID, nil))
+	trip, err = s.Trip(ctx(t), hh, l.ID, trips[0].ID)
+	is.NoErr(err)
+	is.Equal(trip.Cost, nil) // cleared
+
+	// The open trip has no cost yet.
+	open, err := s.CurrentTrip(ctx(t), hh, l.ID)
+	is.NoErr(err)
+	is.Equal(s.SetTripCost(ctx(t), hh, l.ID, open.ID, &cost), store.ErrNotFound)
+}
+
+func TestListOverviews(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	ica, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+	_, err = s.CreateList(ctx(t), hh, "Apoteket")
+	is.NoErr(err)
+
+	for _, n := range []string{"Mjölk", "Bröd", "Ost"} {
+		_, err := s.AddItem(ctx(t), hh, ica.ID, n, "", 0)
+		is.NoErr(err)
+	}
+	items := currentItems(t, s, ica.ID)
+	is.NoErr(s.SetItemChecked(ctx(t), hh, ica.ID, items[0].ID, true))
+	_, err = s.StartTrip(ctx(t), hh, ica.ID)
+	is.NoErr(err)
+
+	overviews, err := s.ListOverviews(ctx(t), hh)
+	is.NoErr(err)
+	is.Equal(len(overviews), 2)
+	is.Equal(overviews[0].Name, "Apoteket")
+	is.Equal(overviews[0].Status, store.TripPlanned)
+	is.Equal(overviews[0].Remaining, 0)
+	is.Equal(overviews[1].Name, "ICA")
+	is.Equal(overviews[1].Status, store.TripActive)
+	is.Equal(overviews[1].Remaining, 2)
 }

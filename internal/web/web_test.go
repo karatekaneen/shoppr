@@ -181,7 +181,7 @@ func TestShoppingFlow(t *testing.T) {
 	// Staples are offered while writing the list.
 	resp = app.get("/lists/1")
 	is.Equal(resp.status, http.StatusOK)
-	is.True(strings.Contains(resp.body, "+ Kaffe"))
+	is.True(strings.Contains(resp.body, `hx-post="/lists/1/staples/1/add"`))
 	is.True(strings.Contains(resp.body, "Starta handling"))
 
 	resp = app.htmx(http.MethodPost, "/lists/1/staples/1/add", url.Values{})
@@ -192,13 +192,13 @@ func TestShoppingFlow(t *testing.T) {
 	is.Equal(resp.status, http.StatusOK)
 	is.True(strings.Contains(resp.body, `<span class="name">Mjölk</span>`))
 	is.True(strings.Contains(resp.body, `<span class="qty">2 l</span>`))
-	is.True(strings.Contains(resp.body, `<span class="by">dev</span>`))
+	is.True(strings.Contains(resp.body, `class="avatar c1" title="dev"`))
 
 	resp = app.post("/lists/1/start", nil)
 	is.Equal(resp.header.Get("Location"), "/lists/1")
 	resp = app.get("/lists/1")
 	is.True(strings.Contains(resp.body, "data-wake-lock"))
-	is.True(strings.Contains(resp.body, "Stoppa handling"))
+	is.True(strings.Contains(resp.body, "Avsluta handling"))
 
 	// Checking off an item shows an undo toast out of band.
 	resp = app.htmx(http.MethodPost, "/lists/1/items/2/toggle", url.Values{})
@@ -214,7 +214,10 @@ func TestShoppingFlow(t *testing.T) {
 	resp = app.htmx(http.MethodPost, "/lists/1/items/2/toggle", url.Values{})
 	is.Equal(resp.status, http.StatusOK)
 
-	resp = app.post("/lists/1/stop", nil)
+	resp = app.post("/lists/1/stop", url.Values{"cost": {"tolv kronor"}})
+	is.Equal(resp.status, http.StatusBadRequest) // an invalid cost does not stop the trip
+
+	resp = app.post("/lists/1/stop", url.Values{"cost": {"1 245,50"}})
 	is.Equal(resp.header.Get("Location"), "/lists/1")
 
 	// Coffee was not bought, so it is carried over to the next trip.
@@ -228,9 +231,24 @@ func TestShoppingFlow(t *testing.T) {
 	is.True(strings.Contains(resp.body, "1 vara<"))
 	is.True(strings.Contains(resp.body, "/lists/1/history/1"))
 
+	is.True(strings.Contains(resp.body, "1\u202f245,50 kr"))
+
 	resp = app.get("/lists/1/history/1")
 	is.Equal(resp.status, http.StatusOK)
 	is.True(strings.Contains(resp.body, "Mjölk"))
+	is.True(strings.Contains(resp.body, `value="1245,50"`))
+
+	// The cost can be changed and cleared afterwards.
+	resp = app.post("/lists/1/history/1/cost", url.Values{"cost": {"999"}})
+	is.Equal(resp.header.Get("Location"), "/lists/1/history/1")
+	is.True(strings.Contains(app.get("/lists/1/history").body, "999 kr"))
+	app.post("/lists/1/history/1/cost", url.Values{"cost": {""}})
+	is.True(!strings.Contains(app.get("/lists/1/history").body, "999 kr"))
+
+	resp = app.get("/lists/1/stats")
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "Mest köpta"))
+	is.True(strings.Contains(resp.body, "Handlingar per vecka")) // no costs left, so trips are charted
 
 	// The current trip has no history page.
 	resp = app.get("/lists/1/history/2")
@@ -267,13 +285,14 @@ func TestListSettings(t *testing.T) {
 	resp = app.post("/lists/1/rename", url.Values{"name": {"  "}})
 	is.Equal(resp.status, http.StatusBadRequest)
 
-	app.post("/lists/1/staples", url.Values{"name": {"Kaffe"}, "return": {"history"}})
+	resp = app.post("/lists/1/staples", url.Values{"name": {"Kaffe"}, "return": {"stats"}})
+	is.Equal(resp.header.Get("Location"), "/lists/1/stats")
 	resp = app.get("/lists/1/settings")
 	is.True(strings.Contains(resp.body, "Kaffe"))
 
 	resp = app.post("/lists/1/staples/1/delete", nil)
 	is.Equal(resp.header.Get("Location"), "/lists/1/settings")
-	is.True(!strings.Contains(app.get("/lists/1/settings").body, "<span>Kaffe</span>"))
+	is.True(!strings.Contains(app.get("/lists/1/settings").body, "Ta bort Kaffe"))
 
 	resp = app.post("/lists/1/delete", nil)
 	is.Equal(resp.header.Get("Location"), "/")
@@ -389,8 +408,8 @@ func TestGoogleLogin(t *testing.T) {
 	app := newGoogleApp(t, "Anna@Example.com", true)
 
 	resp := app.get("/login")
-	is.True(strings.Contains(resp.body, "Logga in med Google"))
-	is.True(!strings.Contains(resp.body, "utveckling"))
+	is.True(strings.Contains(resp.body, "Fortsätt med Google"))
+	is.True(!strings.Contains(resp.body, "Utvecklingsläge"))
 	is.Equal(app.post("/login/dev", nil).status, http.StatusNotFound)
 
 	state := app.startGoogleLogin()
@@ -400,7 +419,7 @@ func TestGoogleLogin(t *testing.T) {
 
 	resp = app.get("/")
 	is.Equal(resp.status, http.StatusOK)
-	is.True(strings.Contains(resp.body, "Inloggad som anna@example.com"))
+	is.True(strings.Contains(resp.body, "Logga ut anna@example.com"))
 }
 
 func TestGoogleLoginRejectsWrongState(t *testing.T) {

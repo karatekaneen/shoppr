@@ -1,14 +1,13 @@
 package views
 
-import "github.com/karatekaneen/shoppr/internal/store"
+import (
+	"fmt"
+	"github.com/karatekaneen/shoppr/internal/store"
+)
 
 templ ListPage(page Page, items ItemsView, knownNames []string) {
-	@layout(page) {
-		@pageHeader(items.List.Name) {
-			<a href={ templ.URL(ListURL(items.List.ID, "history")) }>Historik</a>
-			<a href={ templ.URL(ListURL(items.List.ID, "settings")) }>Inställningar</a>
-		}
-		@tripBar(items.List, items.Trip)
+	@listShell(page, items.List, TabList) {
+		@tripBar(items.List, items.Trip, len(items.Items))
 		@addItemForm(items.List)
 		@templ.JSONScript("known-items", knownNames)
 		@Items(items)
@@ -16,22 +15,55 @@ templ ListPage(page Page, items ItemsView, knownNames []string) {
 	}
 }
 
-templ tripBar(list store.List, trip store.Trip) {
+templ tripBar(list store.List, trip store.Trip, itemCount int) {
 	if trip.Status == store.TripActive {
-		<section class="trip-bar active" data-wake-lock>
-			<span>Handlar sedan <time datetime={ isoTime(trip.StartedAt) }>{ clock(ctx, trip.StartedAt) }</time></span>
-			<form method="post" action={ ListURL(list.ID, "stop") }>
-				<button class="btn">Stoppa handling</button>
+		<section class="card" data-wake-lock x-data={ stopState(trip) } x-init="setInterval(() => now = Date.now(), 15000)">
+			<div class="trip-bar">
+				<div class="status">
+					<span class="badge live"><span class="dot"></span>Handlar</span>
+					<span>
+						sedan <time datetime={ isoTime(trip.StartedAt) }>{ clock(ctx, trip.StartedAt) }</time>
+						<span class="faint" x-text="'· ' + minutes() + ' min'"></span>
+					</span>
+				</div>
+				// Without JavaScript the button simply stops the trip.
+				<form method="post" action={ ListURL(list.ID, "stop") }>
+					<button class="btn" @click.prevent="stopping = !stopping" :aria-expanded="stopping">Avsluta</button>
+				</form>
+			</div>
+			<form class="stop-panel" method="post" action={ ListURL(list.ID, "stop") } x-show="stopping" x-cloak>
+				<label for="trip-cost">Vad kostade det? <span class="faint">Valfritt</span></label>
+				<div class="money-input">
+					<input class="input num" id="trip-cost" name="cost" inputmode="decimal" autocomplete="off" placeholder="0" x-ref="cost"/>
+					<span>kr</span>
+				</div>
+				<div class="field-row">
+					<button type="button" class="btn ghost" @click="stopping = false">Avbryt</button>
+					<button class="btn primary" style="flex: 1">Avsluta handling</button>
+				</div>
 			</form>
 		</section>
 	} else {
-		<section class="trip-bar planned">
-			<span class="muted">Skriv listan och starta när du är i butiken.</span>
+		<section class="card trip-bar">
+			<div class="status">
+				<span class="badge">Planerad</span>
+				<span>{ itemWord(itemCount) }</span>
+			</div>
 			<form method="post" action={ ListURL(list.ID, "start") }>
-				<button class="btn primary">Starta handling</button>
+				<button class="btn primary">
+					@icon("cart", 15)
+					Starta handling
+				</button>
 			</form>
 		</section>
 	}
+}
+
+// stopState is the Alpine state of the active trip bar.
+func stopState(trip store.Trip) string {
+	return fmt.Sprintf(`{ stopping: false, start: %d, now: Date.now(), `+
+		`minutes() { return Math.max(0, Math.round((this.now - this.start) / 60000)) } }`,
+		trip.StartedAt.UnixMilli())
 }
 
 // addItemForm is the name and quantity form. The name field fuzzy searches
@@ -49,13 +81,16 @@ templ addItemForm(list store.List) {
 		@htmx:after-request="if ($event.detail.successful && $event.target === $el) added()"
 	>
 		<div class="picker">
+			@icon("plus", 16)
 			<input
+				class="input"
 				name="name"
-				placeholder="Vara"
+				placeholder="Lägg till vara…"
 				required
 				maxlength="100"
 				autocomplete="off"
 				autocapitalize="sentences"
+				enterkeyhint="done"
 				aria-label="Vara"
 				role="combobox"
 				aria-autocomplete="list"
@@ -80,11 +115,16 @@ templ addItemForm(list store.List) {
 						:class="{ active: i === active }"
 						@mousedown.prevent
 						@click="choose(i)"
-					><template x-for="segment in segments(result)"><span :class="{ hit: segment.hit }" x-text="segment.text"></span></template></li>
+					>
+						@icon("search", 14)
+						<span><template x-for="segment in segments(result)"><span :class="{ hit: segment.hit }" x-text="segment.text"></span></template></span>
+					</li>
 				</template>
 			</ul>
 		</div>
-		<input name="quantity" class="qty" placeholder="Antal" maxlength="30" autocomplete="off" aria-label="Antal"/>
-		<button class="btn primary" aria-label="Lägg till">+</button>
+		<input class="input qty-input" name="quantity" placeholder="Antal" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Antal"/>
+		<button class="btn primary icon" style="height: 40px; width: 40px" aria-label="Lägg till">
+			@icon("plus", 18)
+		</button>
 	</form>
 }

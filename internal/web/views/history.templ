@@ -1,97 +1,107 @@
 package views
 
 import (
+	"github.com/karatekaneen/shoppr/internal/money"
 	"github.com/karatekaneen/shoppr/internal/store"
-	"strconv"
 )
 
-templ HistoryPage(page Page, list store.List, trips []store.TripSummary, stats, suggestions []store.ItemStat) {
-	@layout(page) {
-		@pageHeader(list.Name) {
-			<a href={ templ.URL(ListURL(list.ID)) }>← Till listan</a>
+templ HistoryPage(page Page, list store.List, trips []store.TripSummary) {
+	@listShell(page, list, TabHistory) {
+		if len(trips) == 0 {
+			<div class="card empty-row">Inga avslutade handlingar ännu. De hamnar här när ni trycker Avsluta i butiken.</div>
 		}
-		if len(suggestions) > 0 {
-			<section class="panel highlight">
-				<h2>Förslag på standardvaror</h2>
-				<p class="muted">De här köps så ofta att de kanske borde vara standardvaror.</p>
-				<ul class="rows">
-					for _, s := range suggestions {
+		for _, month := range groupByMonth(ctx, trips) {
+			<section class="stack">
+				<div class="group-label">
+					<span>{ month.Label }</span>
+					<span class="faint num">
+						{ tripWord(len(month.Trips)) }
+						if month.CostedTrips > 0 {
+							· { money.FormatWhole(month.Cost) }
+						}
+					</span>
+				</div>
+				<ul class="rows card">
+					for _, t := range month.Trips {
 						<li>
-							<span>{ s.Name } <span class="muted">· köpt { strconv.Itoa(s.Count) } gånger</span></span>
-							<form method="post" action={ ListURL(list.ID, "staples") }>
-								<input type="hidden" name="return" value={ string(ReturnHistory) }/>
-								<input type="hidden" name="name" value={ s.Name }/>
-								<button class="btn">Gör till standard</button>
-							</form>
+							<a class="row" href={ templ.URL(ListURL(list.ID, "history", t.ID)) }>
+								<span class="row-main">
+									<span class="row-title">{ date(ctx, t.EndedAt) }</span>
+									<span class="row-sub num">{ clock(ctx, t.StartedAt) }–{ clock(ctx, t.EndedAt) } · { minutes(t.StartedAt, t.EndedAt) } · { itemWord(t.ItemCount) }</span>
+								</span>
+								<span class="row-end num">
+									if t.Cost != nil {
+										<span class="muted">{ money.Format(*t.Cost) }</span>
+									} else {
+										<span class="faint">–</span>
+									}
+									@icon("chevron-right", 16)
+								</span>
+							</a>
 						</li>
 					}
 				</ul>
-			</section>
-		}
-		<section class="panel">
-			<h2>Tidigare omgångar</h2>
-			<ul class="rows">
-				for _, t := range trips {
-					<li>
-						<a href={ templ.URL(ListURL(list.ID, "history", t.ID)) }>
-							{ date(ctx, t.EndedAt) } <span class="muted">{ clock(ctx, t.StartedAt) }–{ clock(ctx, t.EndedAt) }</span>
-						</a>
-						<span class="muted">{ itemCount(t.ItemCount) }</span>
-					</li>
-				}
-				if len(trips) == 0 {
-					<li class="muted">Inga avslutade omgångar ännu.</li>
-				}
-			</ul>
-		</section>
-		if len(stats) > 0 {
-			<section class="panel">
-				<h2>Statistik</h2>
-				<table class="stats">
-					<thead>
-						<tr><th>Vara</th><th>Antal köp</th><th>Köps var</th><th>Senast</th></tr>
-					</thead>
-					<tbody>
-						for _, s := range stats {
-							<tr>
-								<td>{ s.Name }</td>
-								<td>{ strconv.Itoa(s.Count) }</td>
-								<td>{ days(s.AvgInterval) }</td>
-								<td>{ date(ctx, s.LastBought) }</td>
-							</tr>
-						}
-					</tbody>
-				</table>
 			</section>
 		}
 	}
 }
 
 templ TripPage(page Page, list store.List, trip store.Trip, items []store.Item) {
-	@layout(page) {
-		@pageHeader(date(ctx, trip.EndedAt)) {
-			<a href={ templ.URL(ListURL(list.ID, "history")) }>← Historik för { list.Name }</a>
-		}
-		<p class="muted">
-			Handlade { clock(ctx, trip.StartedAt) }–{ clock(ctx, trip.EndedAt) } ({ minutes(trip.StartedAt, trip.EndedAt) }).
-		</p>
-		<ul class="rows">
-			for _, it := range items {
-				<li>
+	@listShell(page, list, TabHistory) {
+		<section class="stack">
+			<a class="crumb" href={ templ.URL(ListURL(list.ID, "history")) }>
+				@icon("chevron-left", 14)
+				Historik
+			</a>
+			<h1>{ longDate(ctx, trip.EndedAt) }</h1>
+			<div class="meta num">
+				<span>
+					@icon("clock", 14)
+					{ clock(ctx, trip.StartedAt) }–{ clock(ctx, trip.EndedAt) } · { minutes(trip.StartedAt, trip.EndedAt) }
+				</span>
+				<span>
+					@icon("basket", 14)
+					{ itemWord(len(items)) }
+				</span>
+				if trip.Cost != nil {
 					<span>
-						{ it.Name }
-						if it.Quantity != "" {
-							<span class="muted">· { it.Quantity }</span>
-						}
+						@icon("wallet", 14)
+						{ money.Format(*trip.Cost) }
 					</span>
-					if it.AddedByName != "" {
-						<span class="muted">{ it.AddedByName }</span>
-					}
-				</li>
-			}
-			if len(items) == 0 {
-				<li class="muted">Inget köptes.</li>
-			}
-		</ul>
+				}
+			</div>
+		</section>
+		<form class="card card-pad" method="post" action={ ListURL(list.ID, "history", trip.ID, "cost") }>
+			<label class="group-label" for="trip-cost">
+				<span>Kostnad</span>
+				<span class="faint">Lämna tomt om du inte vet</span>
+			</label>
+			<div class="field-row">
+				<div class="money-input">
+					<input class="input num" id="trip-cost" name="cost" inputmode="decimal" autocomplete="off" placeholder="0" value={ costInput(trip.Cost) }/>
+					<span>kr</span>
+				</div>
+				<button class="btn">Spara</button>
+			</div>
+		</form>
+		<section class="stack">
+			<div class="group-label"><span>Köpt</span></div>
+			<ul class="rows card">
+				for _, it := range items {
+					<li class="row">
+						<span class="row-main"><span class="row-title">{ it.Name }</span></span>
+						<span class="row-end">
+							if it.Quantity != "" {
+								<span class="qty">{ it.Quantity }</span>
+							}
+							@avatar(it.AddedByID, it.AddedByName)
+						</span>
+					</li>
+				}
+				if len(items) == 0 {
+					<li class="empty-row">Inget bockades av.</li>
+				}
+			</ul>
+		</section>
 	}
 }

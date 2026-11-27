@@ -2,21 +2,42 @@ package views
 
 import "github.com/karatekaneen/shoppr/internal/store"
 
-templ HomePage(page Page, lists []store.List) {
+templ HomePage(page Page, lists []store.ListOverview) {
 	@layout(page) {
-		<h1>Listor</h1>
+		<div class="page-head">
+			<h1>Listor</h1>
+		</div>
 		if len(lists) > 0 {
-			<ul class="cards">
+			<ul class="rows card">
 				for _, l := range lists {
-					<li><a class="card" href={ templ.URL(ListURL(l.ID)) }>{ l.Name }</a></li>
+					<li>
+						<a class="row" href={ templ.URL(ListURL(l.ID)) }>
+							<span class="list-icon">
+								@icon("list", 16)
+							</span>
+							<span class="row-main">
+								<span class="row-title">{ l.Name }</span>
+								<span class="row-sub">{ remaining(l.Remaining) }</span>
+							</span>
+							<span class="row-end">
+								if l.Status == store.TripActive {
+									<span class="badge live"><span class="dot"></span>Handlar</span>
+								}
+								@icon("chevron-right", 16)
+							</span>
+						</a>
+					</li>
 				}
 			</ul>
 		} else {
-			<p class="muted">Inga listor ännu. Skapa den första nedan.</p>
+			<div class="card empty-row">Inga listor ännu. Skapa den första nedan.</div>
 		}
-		<form class="inline-form" method="post" action="/lists">
-			<input name="name" placeholder="Ny lista, t.ex. ICA" required maxlength="100" aria-label="Namn på ny lista"/>
-			<button class="btn primary">Skapa</button>
+		<form class="field-row" method="post" action="/lists">
+			<input class="input" name="name" placeholder="Ny lista, t.ex. ICA" required maxlength="100" aria-label="Namn på ny lista"/>
+			<button class="btn primary">
+				@icon("plus", 16)
+				Skapa
+			</button>
 		</form>
 	}
 }

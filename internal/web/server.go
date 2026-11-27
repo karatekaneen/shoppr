@@ -104,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /lists/{list}/staples/{staple}/add", s.authed(s.addStapleItem))
 	mux.Handle("GET /lists/{list}/history", s.authed(s.historyPage))
 	mux.Handle("GET /lists/{list}/history/{trip}", s.authed(s.tripPage))
+	mux.Handle("POST /lists/{list}/history/{trip}/cost", s.authed(s.setTripCost))
+	mux.Handle("GET /lists/{list}/stats", s.authed(s.statsPage))
 	mux.Handle("/", s.handle(func(http.ResponseWriter, *http.Request) error { return store.ErrNotFound }))
 
 	var h http.Handler = mux
@@ -219,8 +221,8 @@ const manifestJSON = `{
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f7f4",
-  "theme_color": "#2f7d4f",
+  "background_color": "#f7f7f8",
+  "theme_color": "#5b5bd6",
   "icons": [
     {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
     {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},

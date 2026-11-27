@@ -11,7 +11,12 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
+	"github.com/a-h/templ"
+
+	"github.com/karatekaneen/shoppr/internal/insights"
+	"github.com/karatekaneen/shoppr/internal/money"
 	"github.com/karatekaneen/shoppr/internal/store"
 )
 
@@ -43,7 +48,7 @@ type StapleReturn string
 
 const (
 	ReturnSettings StapleReturn = "settings"
-	ReturnHistory  StapleReturn = "history"
+	ReturnStats    StapleReturn = "stats"
 )
 
 type locationKey struct{}
@@ -109,11 +114,254 @@ func days(d time.Duration) string {
 	return s + " dagar"
 }
 
-func itemCount(n int) string {
+func itemWord(n int) string {
 	if n == 1 {
 		return "1 vara"
 	}
 	return fmt.Sprintf("%d varor", n)
+}
+
+func tripWord(n int) string {
+	if n == 1 {
+		return "1 handling"
+	}
+	return fmt.Sprintf("%d handlingar", n)
+}
+
+func remaining(n int) string {
+	switch n {
+	case 0:
+		return "Inget kvar att handla"
+	case 1:
+		return "1 vara kvar"
+	}
+	return fmt.Sprintf("%d varor kvar", n)
+}
+
+// longDate formats a time as e.g. "Fredag 27 november".
+func longDate(ctx context.Context, t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	t = t.In(location(ctx))
+	return fmt.Sprintf("%s %d %s", capitalize(weekdayNames[t.Weekday()]), t.Day(), monthNames[t.Month()-1])
+}
+
+var (
+	weekdayNames = [...]string{"söndag", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag"}
+	monthNames   = [...]string{"januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november", "december"}
+	// weekdayPlural and weekdayShort are indexed Monday first, like insights.Summary.Weekdays.
+	weekdayPlural = [...]string{"måndagar", "tisdagar", "onsdagar", "torsdagar", "fredagar", "lördagar", "söndagar"}
+	weekdayShort  = [...]string{"mån", "tis", "ons", "tor", "fre", "lör", "sön"}
+)
+
+func capitalize(s string) string {
+	for i, r := range s {
+		return string(unicode.ToUpper(r)) + s[i+len(string(r)):]
+	}
+	return s
+}
+
+// splitItems separates unchecked items from checked ones, keeping the order.
+func splitItems(items []store.Item) (remaining, done []store.Item) {
+	for _, it := range items {
+		if it.Checked {
+			done = append(done, it)
+		} else {
+			remaining = append(remaining, it)
+		}
+	}
+	return remaining, done
+}
+
+func initial(name string) string {
+	for _, r := range strings.TrimSpace(name) {
+		return string(unicode.ToUpper(r))
+	}
+	return ""
+}
+
+func avatarColor(userID int64) string {
+	return fmt.Sprintf("c%d", userID%5)
+}
+
+func costInput(cost *int64) string {
+	if cost == nil {
+		return ""
+	}
+	return money.Input(*cost)
+}
+
+// monthGroup is the trips of one calendar month.
+type monthGroup struct {
+	Label       string
+	Trips       []store.TripSummary
+	Cost        int64
+	CostedTrips int
+}
+
+// groupByMonth groups trips, ordered newest first, by the month they ended.
+func groupByMonth(ctx context.Context, trips []store.TripSummary) []monthGroup {
+	loc := location(ctx)
+	var groups []monthGroup
+	for _, t := range trips {
+		ended := t.EndedAt.In(loc)
+		label := fmt.Sprintf("%s %d", capitalize(monthNames[ended.Month()-1]), ended.Year())
+		if len(groups) == 0 || groups[len(groups)-1].Label != label {
+			groups = append(groups, monthGroup{Label: label})
+		}
+		g := &groups[len(groups)-1]
+		g.Trips = append(g.Trips, t)
+		if t.Cost != nil {
+			g.Cost += *t.Cost
+			g.CostedTrips++
+		}
+	}
+	return groups
+}
+
+func roundMinutes(d time.Duration) int { return int(math.Round(d.Minutes())) }
+
+func perTrip(items, trips int) int {
+	if trips == 0 {
+		return 0
+	}
+	return int(math.Round(float64(items) / float64(trips)))
+}
+
+// everyNthDay describes how often trips happen, e.g. "ungefär var 3:e dag".
+func everyNthDay(avgDays float64) string {
+	if avgDays <= 0 {
+		return "Första handlingen"
+	}
+	n := int(math.Round(avgDays))
+	switch {
+	case n <= 1:
+		return "ungefär varje dag"
+	case n == 2:
+		return "ungefär varannan dag"
+	default:
+		return fmt.Sprintf("ungefär var %d:e dag", n)
+	}
+}
+
+func costCoverage(s insights.Summary) string {
+	if s.CostedTrips == s.Trips {
+		return "alla handlingar"
+	}
+	return fmt.Sprintf("%d av %d handlingar", s.CostedTrips, s.Trips)
+}
+
+func hourLabel(hour int) string { return fmt.Sprintf("%d-tiden", hour) }
+
+// bar is one column of a column chart.
+type bar struct {
+	Label     string
+	Value     int64
+	Tip       string
+	Highlight bool
+}
+
+// barChart is a single-series column chart. Max is the rounded-up value of
+// the top gridline, which every bar is scaled against.
+type barChart struct {
+	Title    string
+	Bars     []bar
+	Max      int64
+	MaxLabel string
+}
+
+// weeklyBars charts spending per week, or the number of trips per week when no
+// costs have been entered. The most recent week with data is highlighted.
+func weeklyBars(s insights.Summary) barChart {
+	useCost := s.CostedTrips > 0
+	c := barChart{Title: "Handlingar per vecka"}
+	if useCost {
+		c.Title = "Spenderat per vecka"
+	}
+	var top int64
+	lastWithData := -1
+	for i, w := range s.Weeks {
+		_, week := w.Start.ISOWeek()
+		value := int64(w.Trips)
+		tip := fmt.Sprintf("v.%d · %s", week, tripWord(w.Trips))
+		if useCost {
+			value = w.Cost
+			tip += " · " + money.FormatWhole(w.Cost)
+		}
+		label := ""
+		if i%3 == 2 {
+			label = fmt.Sprintf("v.%d", week)
+		}
+		c.Bars = append(c.Bars, bar{Label: label, Value: value, Tip: tip})
+		top = max(top, value)
+		if value > 0 {
+			lastWithData = i
+		}
+	}
+	if lastWithData >= 0 {
+		c.Bars[lastWithData].Highlight = true
+	}
+	if useCost {
+		c.Max = niceCeil(top/100) * 100
+		c.MaxLabel = money.FormatWhole(c.Max)
+	} else {
+		c.Max = niceCeil(top)
+		c.MaxLabel = fmt.Sprint(c.Max)
+	}
+	return c
+}
+
+// weekdayBars charts trips per weekday with the busiest day highlighted.
+func weekdayBars(s insights.Summary) barChart {
+	c := barChart{Title: "Handlingar per veckodag"}
+	var top int64
+	for i, n := range s.Weekdays {
+		c.Bars = append(c.Bars, bar{
+			Label:     weekdayShort[i],
+			Value:     int64(n),
+			Tip:       capitalize(weekdayPlural[i]) + " · " + tripWord(n),
+			Highlight: i == s.BusiestWeekday,
+		})
+		top = max(top, int64(n))
+	}
+	c.Max = niceCeil(top)
+	c.MaxLabel = fmt.Sprint(c.Max)
+	return c
+}
+
+// niceCeil rounds v up to a round number such as 1, 1.5, 2, 2.5 or 5 times a power of ten.
+func niceCeil(v int64) int64 {
+	if v <= 0 {
+		return 1
+	}
+	mag := int64(math.Pow(10, math.Floor(math.Log10(float64(v)))))
+	for _, step := range []float64{1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10} {
+		if n := int64(step * float64(mag)); n >= v {
+			return n
+		}
+	}
+	return 10 * mag
+}
+
+func barHeight(value, top int64) templ.SafeCSS {
+	pct := 0.0
+	if top > 0 {
+		pct = float64(value) / float64(top) * 100
+	}
+	return templ.SafeCSS(fmt.Sprintf("height: %.1f%%;", pct))
+}
+
+func barWidth(value, top int) templ.SafeCSS {
+	pct := 0.0
+	if top > 0 {
+		pct = float64(value) / float64(top) * 100
+	}
+	return templ.SafeCSS(fmt.Sprintf("width: %.1f%%;", pct))
+}
+
+func topN(items []store.ItemStat, n int) []store.ItemStat {
+	return items[:min(n, len(items))]
 }
 
 // ListURL returns the path of a list, optionally followed by sub paths.

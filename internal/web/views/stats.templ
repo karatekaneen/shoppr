@@ -1,0 +1,209 @@
+package views
+
+import (
+	"context"
+	"github.com/karatekaneen/shoppr/internal/insights"
+	"github.com/karatekaneen/shoppr/internal/money"
+	"github.com/karatekaneen/shoppr/internal/store"
+	"strconv"
+)
+
+templ StatsPage(page Page, list store.List, s insights.Summary, items []store.ItemStat, suggestions []store.ItemStat) {
+	@listShell(page, list, TabStats) {
+		if s.Trips == 0 {
+			<div class="card empty-row">Statistiken fylls på när ni har handlat några gånger.</div>
+		} else {
+			@kpis(s)
+			@weeklyChart(ctx, s)
+			@rhythmChart(s)
+			if len(items) > 0 {
+				@topItems(items)
+			}
+			@facts(ctx, s)
+			if len(suggestions) > 0 {
+				@stapleSuggestions(list, suggestions)
+			}
+			if len(items) > 0 {
+				@allItems(ctx, items)
+			}
+		}
+	}
+}
+
+templ kpis(s insights.Summary) {
+	<div class="kpis">
+		<div class="card kpi">
+			<span class="label">Handlingar</span>
+			<span class="value">{ strconv.Itoa(s.Trips) }</span>
+			<span class="sub">{ everyNthDay(s.AvgDaysBetween) }</span>
+		</div>
+		<div class="card kpi">
+			<span class="label">Spenderat</span>
+			if s.CostedTrips > 0 {
+				<span class="value">{ money.FormatWhole(s.TotalCost) }</span>
+				<span class="sub">{ costCoverage(s) }</span>
+			} else {
+				<span class="value faint">–</span>
+				<span class="sub">Fyll i kostnad när ni avslutar</span>
+			}
+		</div>
+		<div class="card kpi">
+			<span class="label">Snitt per handling</span>
+			if s.CostedTrips > 0 {
+				<span class="value">{ money.FormatWhole(s.AvgCost) }</span>
+			} else {
+				<span class="value faint">–</span>
+			}
+			<span class="sub">{ itemWord(perTrip(s.ItemsBought, s.Trips)) } i snitt</span>
+		</div>
+		<div class="card kpi">
+			<span class="label">Tid i butiken</span>
+			<span class="value">{ strconv.Itoa(roundMinutes(s.AvgDuration)) } min</span>
+			<span class="sub">i snitt per handling</span>
+		</div>
+	</div>
+}
+
+templ weeklyChart(ctx context.Context, s insights.Summary) {
+	{{ chart := weeklyBars(s) }}
+	<section class="card chart-card">
+		<div class="chart-head">
+			<h3>{ chart.Title }</h3>
+			<p>Senaste 12 veckorna</p>
+		</div>
+		@columns(chart)
+	</section>
+}
+
+templ rhythmChart(s insights.Summary) {
+	<section class="card chart-card">
+		<div class="chart-head">
+			<h3>När ni handlar</h3>
+		</div>
+		<p class="chart-note">
+			Oftast på <strong>{ weekdayPlural[s.BusiestWeekday] }</strong>, och vanligast vid <strong>{ hourLabel(s.BusiestHour) }</strong>.
+		</p>
+		@columns(weekdayBars(s))
+	</section>
+}
+
+// columns draws a single-series column chart with one gridline at its top.
+templ columns(c barChart) {
+	<div class="columns" role="list" aria-label={ c.Title }>
+		<div class="gridline" aria-hidden="true"><span>{ c.MaxLabel }</span></div>
+		for _, b := range c.Bars {
+			<div class={ "col", templ.KV("hl", b.Highlight), templ.KV("zero", b.Value == 0) } role="listitem" tabindex="0" aria-label={ b.Tip }>
+				<div class="bar" style={ barHeight(b.Value, c.Max) }></div>
+				<span class="tip" aria-hidden="true">{ b.Tip }</span>
+			</div>
+		}
+	</div>
+	<div class="axis" aria-hidden="true">
+		for _, b := range c.Bars {
+			<span>{ b.Label }</span>
+		}
+	</div>
+}
+
+templ topItems(items []store.ItemStat) {
+	{{ top := topN(items, 8) }}
+	<section class="card chart-card">
+		<div class="chart-head">
+			<h3>Mest köpta</h3>
+			<p>Antal handlingar</p>
+		</div>
+		<ol class="ranking">
+			for _, it := range top {
+				<li>
+					<span class="name">{ it.Name }</span>
+					<span class="track"><span class="fill" style={ barWidth(it.Count, top[0].Count) }></span></span>
+					<span class="count">{ strconv.Itoa(it.Count) }</span>
+				</li>
+			}
+		</ol>
+	</section>
+}
+
+templ facts(ctx context.Context, s insights.Summary) {
+	<div class="facts">
+		if s.Fastest != nil {
+			@fact("zap", "Snabbaste rundan", strconv.Itoa(roundMinutes(s.Fastest.Duration()))+" min", date(ctx, s.Fastest.EndedAt))
+		}
+		if s.Slowest != nil {
+			@fact("hourglass", "Längsta rundan", strconv.Itoa(roundMinutes(s.Slowest.Duration()))+" min", date(ctx, s.Slowest.EndedAt))
+		}
+		if s.MostExpensive != nil {
+			@fact("wallet", "Dyraste handlingen", money.Format(*s.MostExpensive.Cost), date(ctx, s.MostExpensive.EndedAt))
+		}
+		if s.MostItems != nil {
+			@fact("basket", "Fullaste korgen", itemWord(s.MostItems.ItemCount), date(ctx, s.MostItems.EndedAt))
+		}
+	</div>
+}
+
+templ fact(iconName, label, value, sub string) {
+	<div class="card fact">
+		<span class="icon">
+			@icon(iconName, 15)
+		</span>
+		<span class="label">{ label }</span>
+		<span class="value">{ value }</span>
+		<span class="sub">{ sub }</span>
+	</div>
+}
+
+templ stapleSuggestions(list store.List, suggestions []store.ItemStat) {
+	<section class="stack">
+		<div class="group-label">
+			<span>Borde bli standardvaror</span>
+			<span class="faint">Köps nästan varje gång</span>
+		</div>
+		<ul class="rows card">
+			for _, s := range suggestions {
+				<li class="suggestion">
+					<span class="list-icon">
+						@icon("sparkles", 15)
+					</span>
+					<span class="row-main">
+						<span class="row-title">{ s.Name }</span>
+						<span class="row-sub">Köpt { strconv.Itoa(s.Count) } gånger nyligen</span>
+					</span>
+					<form method="post" action={ ListURL(list.ID, "staples") }>
+						<input type="hidden" name="return" value={ string(ReturnStats) }/>
+						<input type="hidden" name="name" value={ s.Name }/>
+						<button class="btn">
+							@icon("plus", 14)
+							Lägg till
+						</button>
+					</form>
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+templ allItems(ctx context.Context, items []store.ItemStat) {
+	<details class="card all-items">
+		<summary>
+			<span>Alla varor <span class="faint num">{ strconv.Itoa(len(items)) }</span></span>
+			@icon("chevron-right", 16)
+		</summary>
+		<div class="table-wrap">
+			<table class="stats">
+				<thead>
+					<tr><th>Vara</th><th class="n">Köp</th><th class="n">Köps var</th><th class="n">Senast</th></tr>
+				</thead>
+				<tbody>
+					for _, s := range items {
+						<tr>
+							<td>{ s.Name }</td>
+							<td class="n">{ strconv.Itoa(s.Count) }</td>
+							<td class="n">{ days(s.AvgInterval) }</td>
+							<td class="n">{ date(ctx, s.LastBought) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</details>
+}

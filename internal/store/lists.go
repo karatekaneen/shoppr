@@ -88,6 +88,45 @@ func (s *Store) CreateList(ctx context.Context, householdID int64, name string) 
 	return l, nil
 }
 
+// ListOverview is a list with the state of its open trip.
+type ListOverview struct {
+	List
+	Status TripStatus
+	// Remaining is the number of unchecked items on the open trip.
+	Remaining int
+}
+
+// ListOverviews returns all lists in the household with the state of their
+// open trips, ordered by name.
+func (s *Store) ListOverviews(ctx context.Context, householdID int64) ([]ListOverview, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT l.id, l.household_id, l.name, l.created_at, t.status, COUNT(i.id)
+		FROM lists l
+		JOIN trips t ON t.list_id = l.id AND t.status <> 'finished'
+		LEFT JOIN items i ON i.trip_id = t.id AND i.checked = 0
+		WHERE l.household_id = ?
+		GROUP BY l.id, t.id
+		ORDER BY l.name COLLATE NOCASE, l.id`, householdID)
+	if err != nil {
+		return nil, fmt.Errorf("query list overviews: %w", err)
+	}
+	defer rows.Close()
+
+	var lists []ListOverview
+	for rows.Next() {
+		var (
+			o       ListOverview
+			created int64
+		)
+		if err := rows.Scan(&o.ID, &o.HouseholdID, &o.Name, &created, &o.Status, &o.Remaining); err != nil {
+			return nil, err
+		}
+		o.CreatedAt = fromUnix(created)
+		lists = append(lists, o)
+	}
+	return lists, rows.Err()
+}
+
 // RenameList changes the name of a list.
 func (s *Store) RenameList(ctx context.Context, householdID, listID int64, name string) error {
 	name, err := validName(name)

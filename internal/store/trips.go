@@ -27,6 +27,16 @@ type Trip struct {
 	CreatedAt time.Time
 	StartedAt time.Time
 	EndedAt   time.Time
+	// Cost is what the trip cost in öre, or nil if it was not entered.
+	Cost *int64
+}
+
+// Duration returns how long the trip took, or zero if it has not ended.
+func (t Trip) Duration() time.Duration {
+	if t.StartedAt.IsZero() || t.EndedAt.IsZero() {
+		return 0
+	}
+	return t.EndedAt.Sub(t.StartedAt)
 }
 
 // Item is something to buy during a trip.
@@ -42,21 +52,47 @@ type Item struct {
 	CreatedAt   time.Time
 }
 
-const tripColumns = `t.id, t.list_id, t.status, t.created_at, t.started_at, t.ended_at`
+const tripColumns = `t.id, t.list_id, t.status, t.created_at, t.started_at, t.ended_at, t.cost`
+
+// tripScan holds the scan targets of tripColumns.
+type tripScan struct {
+	t                      Trip
+	created                int64
+	started, stopped, cost sql.NullInt64
+}
+
+func (ts *tripScan) dest() []any {
+	return []any{&ts.t.ID, &ts.t.ListID, &ts.t.Status, &ts.created, &ts.started, &ts.stopped, &ts.cost}
+}
+
+func (ts *tripScan) trip() Trip {
+	t := ts.t
+	t.CreatedAt = fromUnix(ts.created)
+	t.StartedAt = fromNullUnix(ts.started)
+	t.EndedAt = fromNullUnix(ts.stopped)
+	if ts.cost.Valid {
+		cost := ts.cost.Int64
+		t.Cost = &cost
+	}
+	return t
+}
 
 func scanTrip(row scanner) (Trip, error) {
-	var (
-		t                Trip
-		created          int64
-		started, stopped sql.NullInt64
-	)
-	if err := row.Scan(&t.ID, &t.ListID, &t.Status, &created, &started, &stopped); err != nil {
+	var ts tripScan
+	if err := row.Scan(ts.dest()...); err != nil {
 		return Trip{}, err
 	}
-	t.CreatedAt = fromUnix(created)
-	t.StartedAt = fromNullUnix(started)
-	t.EndedAt = fromNullUnix(stopped)
-	return t, nil
+	return ts.trip(), nil
+}
+
+func nullCost(cost *int64) (sql.NullInt64, error) {
+	if cost == nil {
+		return sql.NullInt64{}, nil
+	}
+	if *cost < 0 {
+		return sql.NullInt64{}, fmt.Errorf("%w: cost cannot be negative", ErrInvalid)
+	}
+	return sql.NullInt64{Int64: *cost, Valid: true}, nil
 }
 
 func createPlannedTrip(ctx context.Context, tx *sql.Tx, listID int64, now time.Time) (int64, error) {
@@ -131,10 +167,15 @@ func (s *Store) StartTrip(ctx context.Context, householdID, listID int64) (Trip,
 }
 
 // StopTrip finishes the active trip of a list and opens a new planned trip.
-// Items that were not checked off are moved to the new trip.
-func (s *Store) StopTrip(ctx context.Context, householdID, listID int64) (Trip, error) {
+// Items that were not checked off are moved to the new trip. Cost is what the
+// finished trip cost in öre and may be nil.
+func (s *Store) StopTrip(ctx context.Context, householdID, listID int64, cost *int64) (Trip, error) {
+	costValue, err := nullCost(cost)
+	if err != nil {
+		return Trip{}, err
+	}
 	var next Trip
-	err := s.inTx(ctx, func(tx *sql.Tx) error {
+	err = s.inTx(ctx, func(tx *sql.Tx) error {
 		t, err := currentTrip(ctx, tx, householdID, listID)
 		if err != nil {
 			return err
@@ -144,8 +185,8 @@ func (s *Store) StopTrip(ctx context.Context, householdID, listID int64) (Trip, 
 		}
 		now := s.now()
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE trips SET status = ?, ended_at = ? WHERE id = ?`,
-			TripFinished, unix(now), t.ID); err != nil {
+			`UPDATE trips SET status = ?, ended_at = ?, cost = ? WHERE id = ?`,
+			TripFinished, unix(now), costValue, t.ID); err != nil {
 			return err
 		}
 		nextID, err := createPlannedTrip(ctx, tx, listID, now)
@@ -161,6 +202,19 @@ func (s *Store) StopTrip(ctx context.Context, householdID, listID int64) (Trip, 
 		return err
 	})
 	return next, err
+}
+
+// SetTripCost changes what a finished trip cost. A nil cost clears it.
+func (s *Store) SetTripCost(ctx context.Context, householdID, listID, tripID int64, cost *int64) error {
+	costValue, err := nullCost(cost)
+	if err != nil {
+		return err
+	}
+	return requireAffected(s.db.ExecContext(ctx, `
+		UPDATE trips SET cost = ?
+		WHERE id = ? AND list_id = ? AND status = 'finished'
+		  AND list_id IN (SELECT id FROM lists WHERE household_id = ?)`,
+		costValue, tripID, listID, householdID))
 }
 
 // FinishedTrips returns the finished trips of a list, newest first, together
@@ -182,17 +236,13 @@ func (s *Store) FinishedTrips(ctx context.Context, householdID, listID int64) ([
 	var trips []TripSummary
 	for rows.Next() {
 		var (
-			ts               TripSummary
-			created          int64
-			started, stopped sql.NullInt64
+			scan  tripScan
+			count int
 		)
-		if err := rows.Scan(&ts.ID, &ts.ListID, &ts.Status, &created, &started, &stopped, &ts.ItemCount); err != nil {
+		if err := rows.Scan(append(scan.dest(), &count)...); err != nil {
 			return nil, err
 		}
-		ts.CreatedAt = fromUnix(created)
-		ts.StartedAt = fromNullUnix(started)
-		ts.EndedAt = fromNullUnix(stopped)
-		trips = append(trips, ts)
+		trips = append(trips, TripSummary{Trip: scan.trip(), ItemCount: count})
 	}
 	return trips, rows.Err()
 }
