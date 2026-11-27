@@ -87,8 +87,18 @@ func (s *Server) Handler() http.Handler {
 
 	// Routes that require a signed in user.
 	mux.Handle("GET /{$}", s.authed(s.home))
-	mux.Handle("POST /lists", s.authed(s.createList))
-	mux.Handle("GET /lists/{list}", s.authed(s.listPage))
+	mux.Handle("POST /households", s.authed(s.createHousehold))
+	mux.Handle("GET /households/{household}", s.authed(s.householdPage))
+	mux.Handle("POST /households/{household}/rename", s.authed(s.renameHousehold))
+	mux.Handle("POST /households/{household}/archive", s.authed(s.archiveHousehold))
+	mux.Handle("POST /households/{household}/restore", s.authed(s.restoreHousehold))
+	mux.Handle("POST /households/{household}/lists", s.authed(s.createList))
+	mux.Handle("POST /households/{household}/invitations", s.authed(s.invite))
+	mux.Handle("POST /households/{household}/invitations/{invitation}/revoke", s.authed(s.revokeInvitation))
+	mux.Handle("POST /households/{household}/members/{user}/remove", s.authed(s.removeMember))
+	mux.Handle("POST /invitations/{invitation}/accept", s.authed(s.acceptInvitation))
+	mux.Handle("POST /invitations/{invitation}/decline", s.authed(s.declineInvitation))
+	mux.Handle("GET /lists/{list}", s.authed(s.listView))
 	mux.Handle("GET /lists/{list}/items", s.authed(s.itemsPartial))
 	mux.Handle("POST /lists/{list}/items", s.authed(s.addItem))
 	mux.Handle("POST /lists/{list}/items/{item}/toggle", s.authed(s.toggleItem))
@@ -160,7 +170,7 @@ func (s *Server) handleError(w http.ResponseWriter, r *http.Request, u store.Use
 		status, title, message = http.StatusBadRequest, "Ogiltig uppgift", "Kontrollera det du skrev och försök igen."
 	case errors.Is(err, store.ErrConflict):
 		status, title, message = http.StatusConflict, "Det gick inte", "Listan har ändrats. Ladda om sidan och försök igen."
-	case errors.Is(err, errForbidden):
+	case errors.Is(err, errForbidden), errors.Is(err, store.ErrForbidden):
 		status, title, message = http.StatusForbidden, "Ingen behörighet", "Kontot har inte behörighet att använda appen."
 	case errors.Is(err, context.Canceled):
 		return
@@ -191,6 +201,15 @@ func redirect(w http.ResponseWriter, r *http.Request, url string) {
 
 func isHTMX(r *http.Request) bool    { return r.Header.Get("HX-Request") == "true" }
 func isBoosted(r *http.Request) bool { return r.Header.Get("HX-Boosted") == "true" }
+
+// formID parses a numeric form value. Invalid ids are reported as invalid input.
+func formID(r *http.Request, name string) (int64, error) {
+	id, err := strconv.ParseInt(r.FormValue(name), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, store.ErrInvalid
+	}
+	return id, nil
+}
 
 // pathID parses a numeric path value. Invalid ids are reported as not found.
 func pathID(r *http.Request, name string) (int64, error) {

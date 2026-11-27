@@ -98,7 +98,7 @@ func (s *Server) currentUser(r *http.Request) (store.User, error) {
 
 // startSession signs in the user with the given email.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, email, name string) error {
-	u, err := s.store.UpsertUser(r.Context(), store.DefaultHouseholdID, email, name)
+	u, err := s.store.UpsertUser(r.Context(), email, name)
 	if err != nil {
 		return err
 	}

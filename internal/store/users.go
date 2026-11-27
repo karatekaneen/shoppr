@@ -9,29 +9,13 @@ import (
 
 // User is a person who can sign in.
 type User struct {
-	ID          int64
-	HouseholdID int64
-	Name        string
-	Email       string
-}
-
-// CreateHousehold creates a household (tenant) and returns its id.
-func (s *Store) CreateHousehold(ctx context.Context, name string) (int64, error) {
-	name, err := validName(name)
-	if err != nil {
-		return 0, err
-	}
-	var id int64
-	err = s.db.QueryRowContext(ctx, `INSERT INTO households (name) VALUES (?) RETURNING id`, name).Scan(&id)
-	if err != nil {
-		return 0, fmt.Errorf("create household: %w", err)
-	}
-	return id, nil
+	ID    int64
+	Name  string
+	Email string
 }
 
 // UpsertUser creates the user with the given email or updates its name.
-// New users join householdID; existing users keep their household.
-func (s *Store) UpsertUser(ctx context.Context, householdID int64, email, name string) (User, error) {
+func (s *Store) UpsertUser(ctx context.Context, email, name string) (User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" {
 		return User{}, fmt.Errorf("%w: email is required", ErrInvalid)
@@ -43,16 +27,36 @@ func (s *Store) UpsertUser(ctx context.Context, householdID int64, email, name s
 
 	var u User
 	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO users (household_id, name, email, created_at)
-		VALUES (?, ?, ?, ?)
+		INSERT INTO users (name, email, created_at)
+		VALUES (?, ?, ?)
 		ON CONFLICT (email) DO UPDATE SET name = excluded.name
-		RETURNING id, household_id, name, email`,
-		householdID, name, email, unix(s.now()),
-	).Scan(&u.ID, &u.HouseholdID, &u.Name, &u.Email)
+		RETURNING id, name, email`,
+		name, email, unix(s.now()),
+	).Scan(&u.ID, &u.Name, &u.Email)
 	if err != nil {
 		return User{}, fmt.Errorf("upsert user: %w", err)
 	}
 	return u, nil
+}
+
+// Users returns every user, ordered by name. It is used when inviting people
+// to a household, which is the one place where users see each other without
+// sharing a household.
+func (s *Store) Users(ctx context.Context) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, email FROM users ORDER BY name COLLATE NOCASE, id`)
+	if err != nil {
+		return nil, fmt.Errorf("query users: %w", err)
+	}
+	defer rows.Close()
+	var users []User
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email); err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
 }
 
 // CreateSession stores a session identified by the hash of its token.
@@ -70,12 +74,12 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash string, userID int6
 func (s *Store) SessionUser(ctx context.Context, tokenHash string) (User, error) {
 	var u User
 	err := s.db.QueryRowContext(ctx, `
-		SELECT u.id, u.household_id, u.name, u.email
+		SELECT u.id, u.name, u.email
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?`,
 		tokenHash, unix(s.now()),
-	).Scan(&u.ID, &u.HouseholdID, &u.Name, &u.Email)
+	).Scan(&u.ID, &u.Name, &u.Email)
 	if err != nil {
 		return User{}, notFound(err)
 	}

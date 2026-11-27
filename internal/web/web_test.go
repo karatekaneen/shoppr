@@ -1,6 +1,8 @@
 package web_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/karatekaneen/shoppr/internal/store"
 	"github.com/karatekaneen/shoppr/internal/web"
@@ -108,6 +111,35 @@ func (a *testApp) htmx(method, path string, form url.Values) response {
 	return a.do(method, path, form, map[string]string{"HX-Request": "true"})
 }
 
+// as returns a copy of the app whose requests are made as a new user with the
+// given email, signed in through a session created directly in the store.
+func (a *testApp) as(email string) *testApp {
+	a.t.Helper()
+	u, err := a.store.UpsertUser(a.t.Context(), email, "")
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	token := "token-" + email
+	sum := sha256.Sum256([]byte(token))
+	if err := a.store.CreateSession(a.t.Context(), hex.EncodeToString(sum[:]), u.ID, time.Now().Add(time.Hour)); err != nil {
+		a.t.Fatal(err)
+	}
+	jar, _ := cookiejar.New(nil)
+	base, _ := url.Parse(a.server.URL)
+	jar.SetCookies(base, []*http.Cookie{{Name: "shoppr_session", Value: token}})
+	other := *a
+	other.client = &http.Client{Jar: jar, CheckRedirect: a.client.CheckRedirect}
+	return &other
+}
+
+// createHousehold creates a household as the current user.
+func (a *testApp) createHousehold(name string) {
+	a.t.Helper()
+	if resp := a.post("/households", url.Values{"name": {name}}); resp.status != http.StatusSeeOther {
+		a.t.Fatalf("create household: status %d", resp.status)
+	}
+}
+
 func (a *testApp) devLogin() {
 	a.t.Helper()
 	resp := a.post("/login/dev", nil)
@@ -170,8 +202,9 @@ func TestShoppingFlow(t *testing.T) {
 	is := is.New(t)
 	app := newDevApp(t)
 	app.devLogin()
+	app.createHousehold("Hemmet")
 
-	resp := app.post("/lists", url.Values{"name": {"ICA"}})
+	resp := app.post("/households/1/lists", url.Values{"name": {"ICA"}})
 	is.Equal(resp.status, http.StatusSeeOther)
 	is.Equal(resp.header.Get("Location"), "/lists/1")
 
@@ -259,7 +292,8 @@ func TestPollingRefreshesWhenTripChanges(t *testing.T) {
 	is := is.New(t)
 	app := newDevApp(t)
 	app.devLogin()
-	app.post("/lists", url.Values{"name": {"ICA"}})
+	app.createHousehold("Hemmet")
+	app.post("/households/1/lists", url.Values{"name": {"ICA"}})
 
 	resp := app.htmx(http.MethodGet, "/lists/1/items?trip=1&status=planned", nil)
 	is.Equal(resp.status, http.StatusOK)
@@ -276,7 +310,8 @@ func TestListSettings(t *testing.T) {
 	is := is.New(t)
 	app := newDevApp(t)
 	app.devLogin()
-	app.post("/lists", url.Values{"name": {"ICA"}})
+	app.createHousehold("Hemmet")
+	app.post("/households/1/lists", url.Values{"name": {"ICA"}})
 
 	resp := app.post("/lists/1/rename", url.Values{"name": {"Willys"}})
 	is.Equal(resp.header.Get("Location"), "/lists/1/settings")
@@ -299,20 +334,85 @@ func TestListSettings(t *testing.T) {
 	is.Equal(app.get("/lists/1").status, http.StatusNotFound)
 }
 
-func TestOtherHouseholdsListsAreHidden(t *testing.T) {
+func TestOtherHouseholdsAreHidden(t *testing.T) {
 	is := is.New(t)
 	app := newDevApp(t)
 
-	// A list belonging to another household.
-	other, err := app.store.CreateHousehold(t.Context(), "Grannarna")
-	is.NoErr(err)
-	_, err = app.store.CreateList(t.Context(), other, "Grannens")
-	is.NoErr(err)
+	neighbour := app.as("neighbour@example.com")
+	neighbour.createHousehold("Grannarna")
+	neighbour.post("/households/1/lists", url.Values{"name": {"Grannens"}})
 
 	app.devLogin()
+	home := app.get("/").body
+	is.True(!strings.Contains(home, "Grannarna"))
+	is.True(!strings.Contains(home, "Grannens"))
+	is.True(strings.Contains(home, "Välkommen till Shoppr")) // not a member of anything
+
+	is.Equal(app.get("/households/1").status, http.StatusNotFound)
 	is.Equal(app.get("/lists/1").status, http.StatusNotFound)
 	is.Equal(app.post("/lists/1/start", nil).status, http.StatusNotFound)
-	is.True(!strings.Contains(app.get("/").body, "Grannens"))
+	is.Equal(app.post("/households/1/lists", url.Values{"name": {"Intrång"}}).status, http.StatusNotFound)
+	is.Equal(app.post("/households/1/rename", url.Values{"name": {"Hackat"}}).status, http.StatusNotFound)
+	is.Equal(app.post("/households/1/archive", nil).status, http.StatusNotFound)
+	is.Equal(app.post("/households/1/restore", nil).status, http.StatusNotFound)
+	is.Equal(app.post("/households/1/invitations", url.Values{"user": {"2"}}).status, http.StatusNotFound)
+}
+
+func TestInviteFlow(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	anna := app.as("anna@example.com")
+	erik := app.as("erik@example.com")
+	app.as("lisa@example.com")
+
+	anna.createHousehold("Hemmet")
+	anna.post("/households/1/lists", url.Values{"name": {"ICA"}})
+
+	// The invite picker shows every user who is not already in the household.
+	page := anna.get("/households/1").body
+	is.True(strings.Contains(page, "erik (erik@example.com)"))
+	is.True(strings.Contains(page, "lisa (lisa@example.com)"))
+	is.True(!strings.Contains(page, "anna (anna@example.com)"))
+
+	resp := anna.post("/households/1/invitations", url.Values{"user": {"2"}})
+	is.Equal(resp.header.Get("Location"), "/households/1")
+	page = anna.get("/households/1").body
+	is.True(strings.Contains(page, "Väntar"))
+	is.True(!strings.Contains(page, "erik (erik@example.com)")) // already invited
+
+	// Erik sees the invitation but not the household until he accepts.
+	home := erik.get("/").body
+	is.True(strings.Contains(home, "anna bjöd in dig"))
+	is.Equal(erik.get("/lists/1").status, http.StatusNotFound)
+
+	resp = erik.post("/invitations/1/accept", nil)
+	is.Equal(resp.header.Get("Location"), "/")
+	is.Equal(erik.get("/lists/1").status, http.StatusOK)
+	is.True(strings.Contains(erik.get("/").body, "ICA"))
+
+	// Members can invite too, but only the owner can archive.
+	is.Equal(erik.post("/households/1/archive", nil).status, http.StatusForbidden)
+	resp = erik.post("/households/1/members/2/remove", nil)
+	is.Equal(resp.header.Get("Location"), "/") // left
+	is.Equal(erik.get("/lists/1").status, http.StatusNotFound)
+}
+
+func TestArchiveAndRestoreHousehold(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	anna := app.as("anna@example.com")
+	anna.createHousehold("Hemmet")
+	anna.post("/households/1/lists", url.Values{"name": {"ICA"}})
+
+	resp := anna.post("/households/1/archive", nil)
+	is.Equal(resp.header.Get("Location"), "/")
+	is.Equal(anna.get("/lists/1").status, http.StatusNotFound)
+	home := anna.get("/").body
+	is.True(strings.Contains(home, "Arkiverade hushåll"))
+	is.True(strings.Contains(home, "/households/1/restore"))
+
+	anna.post("/households/1/restore", nil)
+	is.Equal(anna.get("/lists/1").status, http.StatusOK)
 }
 
 func TestCrossOriginPostIsRejected(t *testing.T) {
@@ -320,15 +420,17 @@ func TestCrossOriginPostIsRejected(t *testing.T) {
 	app := newDevApp(t)
 	app.devLogin()
 
-	resp := app.do(http.MethodPost, "/lists", url.Values{"name": {"Evil"}}, map[string]string{
+	resp := app.do(http.MethodPost, "/households", url.Values{"name": {"Evil"}}, map[string]string{
 		"Sec-Fetch-Site": "cross-site",
 		"Origin":         "https://evil.example.com",
 	})
 	is.Equal(resp.status, http.StatusForbidden)
 
-	lists, err := app.store.Lists(t.Context(), store.DefaultHouseholdID)
+	users, err := app.store.Users(t.Context())
 	is.NoErr(err)
-	is.Equal(len(lists), 0)
+	households, err := app.store.Households(t.Context(), users[0].ID)
+	is.NoErr(err)
+	is.Equal(len(households), 0)
 }
 
 func TestLogout(t *testing.T) {

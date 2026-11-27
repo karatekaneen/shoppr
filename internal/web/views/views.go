@@ -25,6 +25,45 @@ type Page struct {
 	User         store.User
 	Title        string
 	AssetVersion string
+	// Household is set on pages that belong to a list.
+	Household store.Household
+}
+
+// HomeView is the data of the start page.
+type HomeView struct {
+	Invitations []store.Invitation
+	Households  []HouseholdLists
+	// Archived holds archived households the user owns and can restore.
+	Archived []store.Household
+}
+
+// HouseholdLists is a household with its lists.
+type HouseholdLists struct {
+	Household store.Household
+	Lists     []store.ListOverview
+}
+
+// HouseholdView is the data of a household's page.
+type HouseholdView struct {
+	Household   store.Household
+	Members     []store.Member
+	Invitations []store.Invitation
+	// Invitable holds every user who is neither a member nor invited.
+	Invitable []store.User
+}
+
+func roleLabel(r store.Role) string {
+	if r == store.RoleOwner {
+		return "Ägare"
+	}
+	return "Medlem"
+}
+
+func memberWord(n int) string {
+	if n == 1 {
+		return "1 medlem"
+	}
+	return fmt.Sprintf("%d medlemmar", n)
 }
 
 // ItemsView is the data of the polled item list on a list page.
@@ -373,6 +412,8 @@ func ListURL(listID int64, parts ...any) string {
 	}
 	return b.String()
 }
+
+func householdURL(id int64) string { return fmt.Sprintf("/households/%d", id) }
 
 func asset(page Page, name string) string {
 	return "/static/" + name + "?v=" + page.AssetVersion

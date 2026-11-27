@@ -610,3 +610,24 @@ table.stats td.n, table.stats th.n { text-align: right; font-variant-numeric: ta
 .stack { display: flex; flex-direction: column; gap: 8px; }
 .stack-lg { display: flex; flex-direction: column; gap: 20px; }
 .row > form.field-row { min-width: 0; }
+
+/* Households */
+
+.household-name { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; }
+.household-name svg { color: var(--text-3); }
+.link-quiet { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); font-weight: 500; }
+.link-quiet:hover { color: var(--text); }
+.list-icon.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); }
+.invites .actions { display: flex; gap: 4px; flex: none; }
+.bordered-top { border-top: 1px solid var(--border); }
+.empty-state { align-items: flex-start; }
+.empty-state h1 { font-size: 1.125rem; }
+select.input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1;
+  padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238d8f99' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}

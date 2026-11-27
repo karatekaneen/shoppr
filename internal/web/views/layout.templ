@@ -73,7 +73,11 @@ templ listShell(page Page, list store.List, active Tab) {
 		<div class="page-head">
 			<a class="crumb" href="/">
 				@icon("chevron-left", 14)
-				Listor
+				if page.Household.Name != "" {
+					{ page.Household.Name }
+				} else {
+					Listor
+				}
 			</a>
 			<div class="title-row">
 				<h1>{ list.Name }</h1>

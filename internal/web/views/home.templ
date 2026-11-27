@@ -1,43 +1,133 @@
 package views
 
-import "github.com/karatekaneen/shoppr/internal/store"
+import (
+	"github.com/karatekaneen/shoppr/internal/store"
+	"strconv"
+)
 
-templ HomePage(page Page, lists []store.ListOverview) {
+templ HomePage(page Page, v HomeView) {
 	@layout(page) {
-		<div class="page-head">
-			<h1>Listor</h1>
-		</div>
-		if len(lists) > 0 {
-			<ul class="rows card">
-				for _, l := range lists {
-					<li>
-						<a class="row" href={ templ.URL(ListURL(l.ID)) }>
-							<span class="list-icon">
-								@icon("list", 16)
+		if len(v.Invitations) > 0 {
+			<section class="stack">
+				<div class="group-label">Inbjudningar</div>
+				<ul class="rows card invites">
+					for _, inv := range v.Invitations {
+						<li class="row">
+							<span class="list-icon accent">
+								@icon("mail", 16)
 							</span>
 							<span class="row-main">
-								<span class="row-title">{ l.Name }</span>
-								<span class="row-sub">{ remaining(l.Remaining) }</span>
+								<span class="row-title">{ inv.HouseholdName }</span>
+								<span class="row-sub">
+									if inv.InvitedByName != "" {
+										{ inv.InvitedByName } bjöd in dig
+									} else {
+										Du har blivit inbjuden
+									}
+								</span>
 							</span>
-							<span class="row-end">
-								if l.Status == store.TripActive {
-									<span class="badge live"><span class="dot"></span>Handlar</span>
-								}
-								@icon("chevron-right", 16)
-							</span>
-						</a>
-					</li>
-				}
-			</ul>
-		} else {
-			<div class="card empty-row">Inga listor ännu. Skapa den första nedan.</div>
+							<div class="actions">
+								<form method="post" action={ "/invitations/" + strconv.FormatInt(inv.ID, 10) + "/decline" }>
+									<button class="btn ghost">Avböj</button>
+								</form>
+								<form method="post" action={ "/invitations/" + strconv.FormatInt(inv.ID, 10) + "/accept" }>
+									<button class="btn primary">Gå med</button>
+								</form>
+							</div>
+						</li>
+					}
+				</ul>
+			</section>
 		}
-		<form class="field-row" method="post" action="/lists">
-			<input class="input" name="name" placeholder="Ny lista, t.ex. ICA" required maxlength="100" aria-label="Namn på ny lista"/>
-			<button class="btn primary">
-				@icon("plus", 16)
-				Skapa
-			</button>
-		</form>
+		if len(v.Households) == 0 {
+			<div class="card card-pad empty-state">
+				<span class="list-icon">
+					@icon("home", 18)
+				</span>
+				<h1>Välkommen till Shoppr</h1>
+				<p class="muted">Ett hushåll är en grupp som delar inköpslistor. Skapa ett nedan, eller be någon bjuda in dig till sitt.</p>
+			</div>
+		}
+		for _, hl := range v.Households {
+			@householdSection(hl)
+		}
+		<section class="stack">
+			<label class="group-label" for="new-household">Nytt hushåll</label>
+			<form class="field-row" method="post" action="/households">
+				<input class="input" id="new-household" name="name" placeholder="T.ex. Sommarstugan" required maxlength="100"/>
+				<button class="btn">
+					@icon("plus", 16)
+					Skapa
+				</button>
+			</form>
+		</section>
+		if len(v.Archived) > 0 {
+			<details class="card all-items">
+				<summary>
+					<span>Arkiverade hushåll <span class="faint num">{ strconv.Itoa(len(v.Archived)) }</span></span>
+					@icon("chevron-right", 16)
+				</summary>
+				<ul class="rows bordered-top">
+					for _, h := range v.Archived {
+						<li class="row">
+							<span class="list-icon">
+								@icon("archive", 16)
+							</span>
+							<span class="row-main">
+								<span class="row-title">{ h.Name }</span>
+								<span class="row-sub">Arkiverat { date(ctx, h.ArchivedAt) }</span>
+							</span>
+							<form method="post" action={ householdURL(h.ID) + "/restore" }>
+								<button class="btn">Återställ</button>
+							</form>
+						</li>
+					}
+				</ul>
+			</details>
+		}
 	}
+}
+
+templ householdSection(hl HouseholdLists) {
+	<section class="stack">
+		<div class="group-label">
+			<span class="household-name">
+				@icon("home", 14)
+				{ hl.Household.Name }
+			</span>
+			<a class="link-quiet" href={ templ.URL(householdURL(hl.Household.ID)) }>
+				@icon("users", 14)
+				Hushåll
+			</a>
+		</div>
+		<ul class="rows card">
+			for _, l := range hl.Lists {
+				<li>
+					<a class="row" href={ templ.URL(ListURL(l.ID)) }>
+						<span class="list-icon">
+							@icon("list", 16)
+						</span>
+						<span class="row-main">
+							<span class="row-title">{ l.Name }</span>
+							<span class="row-sub">{ remaining(l.Remaining) }</span>
+						</span>
+						<span class="row-end">
+							if l.Status == store.TripActive {
+								<span class="badge live"><span class="dot"></span>Handlar</span>
+							}
+							@icon("chevron-right", 16)
+						</span>
+					</a>
+				</li>
+			}
+			<li class="row">
+				<form class="field-row" style="flex: 1" method="post" action={ householdURL(hl.Household.ID) + "/lists" }>
+					<input class="input" name="name" placeholder="Ny lista, t.ex. ICA" required maxlength="100" aria-label={ "Ny lista i " + hl.Household.Name }/>
+					<button class="btn" aria-label="Skapa lista">
+						@icon("plus", 16)
+					</button>
+				</form>
+			</li>
+		</ul>
+	</section>
 }

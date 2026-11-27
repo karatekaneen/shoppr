@@ -27,8 +27,14 @@ A small shared shopping list for a household. Server-rendered HTML with
   week, which weekdays you shop on, the most bought items, records such as the
   fastest trip, and suggestions for new staples (items bought on at least half
   of the last 10 trips).
-- Prepared for multiple tenants: all data is scoped to a household, which is
-  hard-coded to a single one for now.
+- Households: a user can belong to several households, each with its own
+  lists. Anyone can create a household and becomes its owner. Members can
+  rename it, create lists and invite any user who has signed in at least once;
+  the invited user accepts or declines on the start page. Only the owner can
+  remove members or archive the household (a soft delete that hides it and its
+  lists from everyone until the owner restores it). Members can leave.
+  Users only ever see households they are members of; every list is looked up
+  through the signed in user's memberships.
 
 The user interface is in Swedish; the source code is in English.
 
@@ -40,8 +46,11 @@ Requires Go 1.26 or later.
 SHOPPR_DEV_USER=you@example.com go run ./cmd/shoppr
 ```
 
-Open <http://localhost:8080> and sign in with the development user. No Google
-credentials are needed in development.
+Open <http://localhost:8080> and sign in with the development user, then
+create a household. No Google credentials are needed in development.
+
+Databases from before households existed are migrated automatically: everyone
+becomes a member of the existing household and the first user its owner.
 
 Run the tests with:
 

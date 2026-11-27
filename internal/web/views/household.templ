@@ -1,0 +1,128 @@
+package views
+
+import (
+	"github.com/karatekaneen/shoppr/internal/store"
+	"strconv"
+)
+
+templ HouseholdPage(page Page, v HouseholdView) {
+	@layout(page) {
+		<div class="page-head">
+			<a class="crumb" href="/">
+				@icon("chevron-left", 14)
+				Listor
+			</a>
+			<div class="title-row">
+				<h1>{ v.Household.Name }</h1>
+				<span class="badge">{ roleLabel(v.Household.Role) }</span>
+			</div>
+		</div>
+		<section class="stack">
+			<label class="group-label" for="household-name">Namn</label>
+			<form class="field-row" method="post" action={ householdURL(v.Household.ID) + "/rename" }>
+				<input class="input" id="household-name" name="name" value={ v.Household.Name } required maxlength="100"/>
+				<button class="btn">Spara</button>
+			</form>
+		</section>
+		<section class="stack">
+			<div class="group-label">
+				<span>Medlemmar</span>
+				<span class="faint">{ memberWord(len(v.Members)) }</span>
+			</div>
+			<ul class="rows card">
+				for _, m := range v.Members {
+					@memberRow(page, v.Household, m)
+				}
+			</ul>
+		</section>
+		<section class="stack">
+			<label class="group-label" for="invite-user">
+				<span>Bjud in</span>
+				<span class="faint">Alla som har loggat in någon gång</span>
+			</label>
+			if len(v.Invitable) > 0 {
+				<form class="field-row" method="post" action={ householdURL(v.Household.ID) + "/invitations" }>
+					<select class="input" id="invite-user" name="user" required>
+						<option value="" disabled selected>Välj person…</option>
+						for _, u := range v.Invitable {
+							<option value={ strconv.FormatInt(u.ID, 10) }>{ u.Name } ({ u.Email })</option>
+						}
+					</select>
+					<button class="btn primary">
+						@icon("mail", 15)
+						Bjud in
+					</button>
+				</form>
+			} else {
+				<div class="card empty-row">Alla användare är redan med eller inbjudna.</div>
+			}
+			if len(v.Invitations) > 0 {
+				<ul class="rows card">
+					for _, inv := range v.Invitations {
+						<li class="row">
+							@avatar(inv.User.ID, inv.User.Name)
+							<span class="row-main">
+								<span class="row-title">{ inv.User.Name }</span>
+								<span class="row-sub">
+									Inbjuden { date(ctx, inv.CreatedAt) }
+									if inv.InvitedByName != "" {
+										av { inv.InvitedByName }
+									}
+								</span>
+							</span>
+							<span class="badge">Väntar</span>
+							<form method="post" action={ householdURL(v.Household.ID) + "/invitations/" + strconv.FormatInt(inv.ID, 10) + "/revoke" }>
+								<button class="btn ghost icon" aria-label={ "Återkalla inbjudan till " + inv.User.Name } title="Återkalla">
+									@icon("x", 16)
+								</button>
+							</form>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+		if v.Household.IsOwner() {
+			<section class="stack">
+				<div class="group-label">Arkivera</div>
+				<div class="card card-pad">
+					<p class="muted">Hushållet och alla dess listor döljs för alla medlemmar. Inget raderas, och du kan återställa det från startsidan.</p>
+					<form method="post" action={ householdURL(v.Household.ID) + "/archive" } hx-confirm={ "Arkivera " + v.Household.Name + "? Det döljs för alla medlemmar." }>
+						<button class="btn danger">
+							@icon("archive", 15)
+							Arkivera hushållet
+						</button>
+					</form>
+				</div>
+			</section>
+		}
+	}
+}
+
+templ memberRow(page Page, h store.Household, m store.Member) {
+	<li class="row">
+		@avatar(m.ID, m.Name)
+		<span class="row-main">
+			<span class="row-title">
+				{ m.Name }
+				if m.ID == page.User.ID {
+					<span class="faint">(du)</span>
+				}
+			</span>
+			<span class="row-sub">{ m.Email }</span>
+		</span>
+		if m.Role == store.RoleOwner {
+			<span class="badge">Ägare</span>
+		}
+		if m.ID == page.User.ID && !h.IsOwner() {
+			<form method="post" action={ householdURL(h.ID) + "/members/" + strconv.FormatInt(m.ID, 10) + "/remove" } hx-confirm={ "Lämna " + h.Name + "?" }>
+				<button class="btn ghost">Lämna</button>
+			</form>
+		} else if m.ID != page.User.ID && h.IsOwner() {
+			<form method="post" action={ householdURL(h.ID) + "/members/" + strconv.FormatInt(m.ID, 10) + "/remove" } hx-confirm={ "Ta bort " + m.Name + " från " + h.Name + "?" }>
+				<button class="btn ghost icon" aria-label={ "Ta bort " + m.Name } title="Ta bort">
+					@icon("x", 16)
+				</button>
+			</form>
+		}
+	</li>
+}

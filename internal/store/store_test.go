@@ -10,7 +10,8 @@ import (
 	"github.com/matryer/is"
 )
 
-const hh = store.DefaultHouseholdID
+// hh is the household newStore creates; it is the first one in a fresh database.
+const hh int64 = 1
 
 // clock is a controllable time source.
 type clock struct{ t time.Time }
@@ -39,12 +40,21 @@ func newStore(t *testing.T) (*store.Store, *clock) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
+
+	owner, err := s.UpsertUser(t.Context(), "owner@example.com", "Owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.CreateHousehold(t.Context(), owner.ID, "Hemmet")
+	if err != nil || h.ID != hh {
+		t.Fatalf("create household: %v (id %d)", err, h.ID)
+	}
 	return s, c
 }
 
 func newUser(t *testing.T, s *store.Store, email string) store.User {
 	t.Helper()
-	u, err := s.UpsertUser(ctx(t), hh, email, "")
+	u, err := s.UpsertUser(ctx(t), email, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +80,18 @@ func TestOpenIsIdempotent(t *testing.T) {
 
 	s, err := store.Open(ctx(t), path)
 	is.NoErr(err)
-	_, err = s.CreateList(ctx(t), hh, "ICA")
+	u, err := s.UpsertUser(ctx(t), "anna@example.com", "")
+	is.NoErr(err)
+	h, err := s.CreateHousehold(ctx(t), u.ID, "Hemmet")
+	is.NoErr(err)
+	_, err = s.CreateList(ctx(t), h.ID, "ICA")
 	is.NoErr(err)
 	is.NoErr(s.Close())
 
 	s, err = store.Open(ctx(t), path)
 	is.NoErr(err)
 	defer s.Close()
-	lists, err := s.Lists(ctx(t), hh)
+	lists, err := s.Lists(ctx(t), h.ID)
 	is.NoErr(err)
 	is.Equal(len(lists), 1)
 }
@@ -86,18 +100,17 @@ func TestUpsertUser(t *testing.T) {
 	is := is.New(t)
 	s, _ := newStore(t)
 
-	u, err := s.UpsertUser(ctx(t), hh, " Anna@Example.com ", "Anna")
+	u, err := s.UpsertUser(ctx(t), " Anna@Example.com ", "Anna")
 	is.NoErr(err)
 	is.Equal(u.Email, "anna@example.com")
 	is.Equal(u.Name, "Anna")
-	is.Equal(u.HouseholdID, hh)
 
-	again, err := s.UpsertUser(ctx(t), hh, "anna@example.com", "Anna Svensson")
+	again, err := s.UpsertUser(ctx(t), "anna@example.com", "Anna Svensson")
 	is.NoErr(err)
 	is.Equal(again.ID, u.ID)
 	is.Equal(again.Name, "Anna Svensson")
 
-	noName, err := s.UpsertUser(ctx(t), hh, "bob@example.com", "")
+	noName, err := s.UpsertUser(ctx(t), "bob@example.com", "")
 	is.NoErr(err)
 	is.Equal(noName.Name, "bob")
 }
@@ -284,8 +297,10 @@ func TestStaples(t *testing.T) {
 func TestHouseholdIsolation(t *testing.T) {
 	is := is.New(t)
 	s, _ := newStore(t)
-	other, err := s.CreateHousehold(ctx(t), "Neighbours")
+	neighbour := newUser(t, s, "neighbour@example.com")
+	otherHousehold, err := s.CreateHousehold(ctx(t), neighbour.ID, "Neighbours")
 	is.NoErr(err)
+	other := otherHousehold.ID
 
 	l, err := s.CreateList(ctx(t), hh, "ICA")
 	is.NoErr(err)

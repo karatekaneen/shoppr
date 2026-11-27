@@ -1,7 +1,8 @@
-// Package store persists shopping lists, trips and items in SQLite.
+// Package store persists households, shopping lists, trips and items in SQLite.
 //
-// Every query that touches list data is scoped to a household so that more
-// households (tenants) can be added later without changing the query logic.
+// Households are the tenants. Every query that touches list data is scoped to
+// a household, and every household is reached through the memberships of the
+// signed in user, so users only ever see households they belong to.
 package store
 
 import (
@@ -19,9 +20,6 @@ import (
 	_ "modernc.org/sqlite" // Registers the "sqlite" database/sql driver.
 )
 
-// DefaultHouseholdID is the only household until multi-tenancy is introduced.
-const DefaultHouseholdID int64 = 1
-
 var (
 	// ErrNotFound is returned when a row does not exist or belongs to another household.
 	ErrNotFound = errors.New("not found")
@@ -29,6 +27,8 @@ var (
 	ErrInvalid = errors.New("invalid input")
 	// ErrConflict is returned when an operation does not fit the current state.
 	ErrConflict = errors.New("conflict")
+	// ErrForbidden is returned when a member lacks the role an operation needs.
+	ErrForbidden = errors.New("forbidden")
 )
 
 //go:embed migrations/*.sql
@@ -103,18 +103,57 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		err = s.inTx(ctx, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, string(script)); err != nil {
-				return err
-			}
-			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", target))
-			return err
-		})
-		if err != nil {
+		if err := s.applyMigration(ctx, string(script), target); err != nil {
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
 	}
 	return nil
+}
+
+// applyMigration runs a migration script in a transaction with foreign key
+// enforcement turned off, so that tables can be rebuilt, and verifies the
+// foreign keys before committing. This is SQLite's documented procedure for
+// schema changes that ALTER TABLE cannot do.
+func (s *Store) applyMigration(ctx context.Context, script string, version int) (err error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return err
+	}
+	defer func() {
+		if _, onErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON"); onErr != nil && err == nil {
+			err = onErr
+		}
+	}()
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, script); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return err
+	}
+	violation := rows.Next()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	if violation {
+		return errors.New("migration leaves foreign key violations")
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {

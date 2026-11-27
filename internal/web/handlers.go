@@ -14,44 +14,59 @@ import (
 )
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, u store.User) error {
-	lists, err := s.store.ListOverviews(r.Context(), u.HouseholdID)
+	ctx := r.Context()
+	invitations, err := s.store.PendingInvitations(ctx, u.ID)
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.HomePage(s.page(u, ""), lists))
-}
-
-func (s *Server) createList(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.store.CreateList(r.Context(), u.HouseholdID, r.FormValue("name"))
+	households, err := s.store.Households(ctx, u.ID)
 	if err != nil {
 		return err
 	}
-	redirect(w, r, listURL(l.ID))
-	return nil
+	view := views.HomeView{Invitations: invitations}
+	for _, h := range households {
+		lists, err := s.store.ListOverviews(ctx, h.ID)
+		if err != nil {
+			return err
+		}
+		view.Households = append(view.Households, views.HouseholdLists{Household: h, Lists: lists})
+	}
+	if view.Archived, err = s.store.ArchivedHouseholds(ctx, u.ID); err != nil {
+		return err
+	}
+	return s.render(w, r, http.StatusOK, views.HomePage(s.page(u, ""), view))
 }
 
 func listURL(listID int64) string { return views.ListURL(listID) }
 
-// listFromPath loads the list named by the {list} path value.
-func (s *Server) listFromPath(r *http.Request, u store.User) (store.List, error) {
+// listFromPath loads the list named by the {list} path value, provided it
+// belongs to an active household the user is a member of.
+func (s *Server) listFromPath(r *http.Request, u store.User) (store.List, store.Household, error) {
 	id, err := pathID(r, "list")
 	if err != nil {
-		return store.List{}, err
+		return store.List{}, store.Household{}, err
 	}
-	return s.store.List(r.Context(), u.HouseholdID, id)
+	return s.store.ListForUser(r.Context(), u.ID, id)
+}
+
+// listPage returns the layout data for a page that belongs to a list.
+func (s *Server) listPage(u store.User, h store.Household, title string) views.Page {
+	p := s.page(u, title)
+	p.Household = h
+	return p
 }
 
 func (s *Server) loadItemsView(r *http.Request, u store.User, l store.List) (views.ItemsView, error) {
 	ctx := r.Context()
-	trip, err := s.store.CurrentTrip(ctx, u.HouseholdID, l.ID)
+	trip, err := s.store.CurrentTrip(ctx, l.HouseholdID, l.ID)
 	if err != nil {
 		return views.ItemsView{}, err
 	}
-	items, err := s.store.Items(ctx, u.HouseholdID, trip.ID)
+	items, err := s.store.Items(ctx, l.HouseholdID, trip.ID)
 	if err != nil {
 		return views.ItemsView{}, err
 	}
-	staples, err := s.store.Staples(ctx, u.HouseholdID, l.ID)
+	staples, err := s.store.Staples(ctx, l.HouseholdID, l.ID)
 	if err != nil {
 		return views.ItemsView{}, err
 	}
@@ -71,8 +86,8 @@ func (s *Server) loadItemsView(r *http.Request, u store.User, l store.List) (vie
 	return views.ItemsView{List: l, Trip: trip, Items: items, Staples: staples, OnList: onList}, nil
 }
 
-func (s *Server) listPage(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+func (s *Server) listView(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, h, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
@@ -80,11 +95,11 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	names, err := s.store.KnownItemNames(r.Context(), u.HouseholdID, l.ID)
+	names, err := s.store.KnownItemNames(r.Context(), l.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.ListPage(s.page(u, l.Name), view, names))
+	return s.render(w, r, http.StatusOK, views.ListPage(s.listPage(u, h, l.Name), view, names))
 }
 
 // renderItems responds with the items partial, optionally followed by the
@@ -108,7 +123,7 @@ func isConflict(err error) bool { return errors.Is(err, store.ErrConflict) }
 // stopped or replaced since the page was rendered, the page is reloaded so
 // that the trip controls are up to date.
 func (s *Server) itemsPartial(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
@@ -131,18 +146,18 @@ func (s *Server) itemsPartial(w http.ResponseWriter, r *http.Request, u store.Us
 }
 
 func (s *Server) addItem(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
-	if _, err := s.store.AddItem(r.Context(), u.HouseholdID, l.ID, r.FormValue("name"), r.FormValue("quantity"), u.ID); err != nil {
+	if _, err := s.store.AddItem(r.Context(), l.HouseholdID, l.ID, r.FormValue("name"), r.FormValue("quantity"), u.ID); err != nil {
 		return err
 	}
 	return s.renderItems(w, r, u, l, nil)
 }
 
 func (s *Server) addStapleItem(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
@@ -150,7 +165,7 @@ func (s *Server) addStapleItem(w http.ResponseWriter, r *http.Request, u store.U
 	if err != nil {
 		return err
 	}
-	if _, err := s.store.AddStapleItem(r.Context(), u.HouseholdID, l.ID, stapleID, u.ID); err != nil {
+	if _, err := s.store.AddStapleItem(r.Context(), l.HouseholdID, l.ID, stapleID, u.ID); err != nil {
 		return err
 	}
 	return s.renderItems(w, r, u, l, nil)
@@ -158,7 +173,7 @@ func (s *Server) addStapleItem(w http.ResponseWriter, r *http.Request, u store.U
 
 // itemFromPath loads the list and item named by the path.
 func (s *Server) itemFromPath(r *http.Request, u store.User) (store.List, store.Item, error) {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return store.List{}, store.Item{}, err
 	}
@@ -166,7 +181,7 @@ func (s *Server) itemFromPath(r *http.Request, u store.User) (store.List, store.
 	if err != nil {
 		return store.List{}, store.Item{}, err
 	}
-	it, err := s.store.Item(r.Context(), u.HouseholdID, l.ID, itemID)
+	it, err := s.store.Item(r.Context(), l.HouseholdID, l.ID, itemID)
 	return l, it, err
 }
 
@@ -176,7 +191,7 @@ func (s *Server) toggleItem(w http.ResponseWriter, r *http.Request, u store.User
 		return err
 	}
 	checked := !it.Checked
-	if err := s.store.SetItemChecked(r.Context(), u.HouseholdID, l.ID, it.ID, checked); err != nil {
+	if err := s.store.SetItemChecked(r.Context(), l.HouseholdID, l.ID, it.ID, checked); err != nil {
 		return err
 	}
 	var undo *views.UndoView
@@ -191,7 +206,7 @@ func (s *Server) uncheckItem(w http.ResponseWriter, r *http.Request, u store.Use
 	if err != nil {
 		return err
 	}
-	if err := s.store.SetItemChecked(r.Context(), u.HouseholdID, l.ID, it.ID, false); err != nil {
+	if err := s.store.SetItemChecked(r.Context(), l.HouseholdID, l.ID, it.ID, false); err != nil {
 		return err
 	}
 	return s.renderItems(w, r, u, l, nil)
@@ -202,19 +217,19 @@ func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, u store.User
 	if err != nil {
 		return err
 	}
-	if err := s.store.DeleteItem(r.Context(), u.HouseholdID, l.ID, it.ID); err != nil {
+	if err := s.store.DeleteItem(r.Context(), l.HouseholdID, l.ID, it.ID); err != nil {
 		return err
 	}
 	return s.renderItems(w, r, u, l, nil)
 }
 
 func (s *Server) startTrip(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
 	// Starting twice (e.g. both pressing at once) is harmless; just show the list.
-	if _, err := s.store.StartTrip(r.Context(), u.HouseholdID, l.ID); err != nil && !isConflict(err) {
+	if _, err := s.store.StartTrip(r.Context(), l.HouseholdID, l.ID); err != nil && !isConflict(err) {
 		return err
 	}
 	redirect(w, r, listURL(l.ID))
@@ -222,7 +237,7 @@ func (s *Server) startTrip(w http.ResponseWriter, r *http.Request, u store.User)
 }
 
 func (s *Server) stopTrip(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
@@ -230,7 +245,7 @@ func (s *Server) stopTrip(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	if _, err := s.store.StopTrip(r.Context(), u.HouseholdID, l.ID, cost); err != nil && !isConflict(err) {
+	if _, err := s.store.StopTrip(r.Context(), l.HouseholdID, l.ID, cost); err != nil && !isConflict(err) {
 		return err
 	}
 	redirect(w, r, listURL(l.ID))
@@ -238,23 +253,23 @@ func (s *Server) stopTrip(w http.ResponseWriter, r *http.Request, u store.User) 
 }
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, h, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
-	staples, err := s.store.Staples(r.Context(), u.HouseholdID, l.ID)
+	staples, err := s.store.Staples(r.Context(), l.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.SettingsPage(s.page(u, "Inställningar för "+l.Name), l, staples))
+	return s.render(w, r, http.StatusOK, views.SettingsPage(s.listPage(u, h, "Inställningar för "+l.Name), l, staples))
 }
 
 func (s *Server) renameList(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
-	if err := s.store.RenameList(r.Context(), u.HouseholdID, l.ID, r.FormValue("name")); err != nil {
+	if err := s.store.RenameList(r.Context(), l.HouseholdID, l.ID, r.FormValue("name")); err != nil {
 		return err
 	}
 	redirect(w, r, listURL(l.ID)+"/settings")
@@ -262,11 +277,11 @@ func (s *Server) renameList(w http.ResponseWriter, r *http.Request, u store.User
 }
 
 func (s *Server) deleteList(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
-	if err := s.store.DeleteList(r.Context(), u.HouseholdID, l.ID); err != nil {
+	if err := s.store.DeleteList(r.Context(), l.HouseholdID, l.ID); err != nil {
 		return err
 	}
 	s.log.InfoContext(r.Context(), "list deleted", "list_id", l.ID, "user_id", u.ID)
@@ -284,11 +299,11 @@ func stapleReturnURL(r *http.Request, listID int64) string {
 }
 
 func (s *Server) addStaple(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
-	if err := s.store.AddStaple(r.Context(), u.HouseholdID, l.ID, r.FormValue("name")); err != nil {
+	if err := s.store.AddStaple(r.Context(), l.HouseholdID, l.ID, r.FormValue("name")); err != nil {
 		return err
 	}
 	redirect(w, r, stapleReturnURL(r, l.ID))
@@ -296,7 +311,7 @@ func (s *Server) addStaple(w http.ResponseWriter, r *http.Request, u store.User)
 }
 
 func (s *Server) deleteStaple(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
@@ -304,7 +319,7 @@ func (s *Server) deleteStaple(w http.ResponseWriter, r *http.Request, u store.Us
 	if err != nil {
 		return err
 	}
-	if err := s.store.DeleteStaple(r.Context(), u.HouseholdID, l.ID, stapleID); err != nil {
+	if err := s.store.DeleteStaple(r.Context(), l.HouseholdID, l.ID, stapleID); err != nil {
 		return err
 	}
 	redirect(w, r, stapleReturnURL(r, l.ID))
@@ -312,37 +327,37 @@ func (s *Server) deleteStaple(w http.ResponseWriter, r *http.Request, u store.Us
 }
 
 func (s *Server) historyPage(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, h, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
-	trips, err := s.store.FinishedTrips(r.Context(), u.HouseholdID, l.ID)
+	trips, err := s.store.FinishedTrips(r.Context(), l.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.HistoryPage(s.page(u, "Historik för "+l.Name), l, trips))
+	return s.render(w, r, http.StatusOK, views.HistoryPage(s.listPage(u, h, "Historik för "+l.Name), l, trips))
 }
 
 func (s *Server) statsPage(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, h, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
 	ctx := r.Context()
-	trips, err := s.store.FinishedTrips(ctx, u.HouseholdID, l.ID)
+	trips, err := s.store.FinishedTrips(ctx, l.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
-	items, err := s.store.ItemStats(ctx, u.HouseholdID, l.ID)
+	items, err := s.store.ItemStats(ctx, l.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
-	suggestions, err := s.store.StapleSuggestions(ctx, u.HouseholdID, l.ID)
+	suggestions, err := s.store.StapleSuggestions(ctx, l.HouseholdID, l.ID)
 	if err != nil {
 		return err
 	}
 	summary := insights.Summarize(trips, s.cfg.Location, time.Now())
-	page := s.page(u, "Statistik för "+l.Name)
+	page := s.listPage(u, h, "Statistik för "+l.Name)
 	return s.render(w, r, http.StatusOK, views.StatsPage(page, l, summary, items, suggestions))
 }
 
@@ -359,7 +374,7 @@ func parseCost(value string) (*int64, error) {
 }
 
 func (s *Server) setTripCost(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, _, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
@@ -371,7 +386,7 @@ func (s *Server) setTripCost(w http.ResponseWriter, r *http.Request, u store.Use
 	if err != nil {
 		return err
 	}
-	if err := s.store.SetTripCost(r.Context(), u.HouseholdID, l.ID, tripID, cost); err != nil {
+	if err := s.store.SetTripCost(r.Context(), l.HouseholdID, l.ID, tripID, cost); err != nil {
 		return err
 	}
 	redirect(w, r, views.ListURL(l.ID, "history", tripID))
@@ -379,7 +394,7 @@ func (s *Server) setTripCost(w http.ResponseWriter, r *http.Request, u store.Use
 }
 
 func (s *Server) tripPage(w http.ResponseWriter, r *http.Request, u store.User) error {
-	l, err := s.listFromPath(r, u)
+	l, h, err := s.listFromPath(r, u)
 	if err != nil {
 		return err
 	}
@@ -387,7 +402,7 @@ func (s *Server) tripPage(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	trip, err := s.store.Trip(r.Context(), u.HouseholdID, l.ID, tripID)
+	trip, err := s.store.Trip(r.Context(), l.HouseholdID, l.ID, tripID)
 	if err != nil {
 		return err
 	}
@@ -395,9 +410,9 @@ func (s *Server) tripPage(w http.ResponseWriter, r *http.Request, u store.User) 
 		redirect(w, r, listURL(l.ID))
 		return nil
 	}
-	items, err := s.store.Items(r.Context(), u.HouseholdID, trip.ID)
+	items, err := s.store.Items(r.Context(), l.HouseholdID, trip.ID)
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.TripPage(s.page(u, l.Name), l, trip, items))
+	return s.render(w, r, http.StatusOK, views.TripPage(s.listPage(u, h, l.Name), l, trip, items))
 }
