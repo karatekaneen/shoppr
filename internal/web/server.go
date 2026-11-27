@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/karatekaneen/shoppr/internal/store"
+	"github.com/karatekaneen/shoppr/internal/web/views"
 )
 
 // Config configures the web server.
@@ -34,12 +35,12 @@ type Config struct {
 
 // Server holds the dependencies of the HTTP handlers.
 type Server struct {
-	cfg    Config
-	store  *store.Store
-	log    *slog.Logger
-	render *renderer
-	google *googleAuth
-	sw     []byte
+	cfg          Config
+	store        *store.Store
+	log          *slog.Logger
+	assetVersion string
+	google       *googleAuth
+	sw           []byte
 }
 
 // New creates a Server.
@@ -55,15 +56,15 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 		return nil, errors.New("google sign in requires at least one allowed email")
 	}
 
-	rd, err := newRenderer(cfg.Location)
+	version, err := hashFS(staticFS)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, store: st, log: log, render: rd}
+	s := &Server{cfg: cfg, store: st, log: log, assetVersion: version}
 	if cfg.Google != nil {
 		s.google = newGoogleAuth(*cfg.Google, cfg.BaseURL+googleCallbackPath)
 	}
-	if s.sw, err = serviceWorker(rd.assetVersion); err != nil {
+	if s.sw, err = serviceWorker(version); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -171,8 +172,7 @@ func (s *Server) handleError(w http.ResponseWriter, r *http.Request, u store.Use
 		http.Error(w, message, status)
 		return
 	}
-	data := layoutData{User: u, Title: title, Page: message}
-	if err := s.render.page(w, status, "error", data); err != nil {
+	if err := s.render(w, r, status, views.ErrorPage(s.page(u, title), message)); err != nil {
 		s.log.ErrorContext(r.Context(), "render error page", "err", err)
 	}
 }

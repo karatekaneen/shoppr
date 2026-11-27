@@ -1,0 +1,22 @@
+package views
+
+import "github.com/karatekaneen/shoppr/internal/store"
+
+templ HomePage(page Page, lists []store.List) {
+	@layout(page) {
+		<h1>Listor</h1>
+		if len(lists) > 0 {
+			<ul class="cards">
+				for _, l := range lists {
+					<li><a class="card" href={ templ.URL(ListURL(l.ID)) }>{ l.Name }</a></li>
+				}
+			</ul>
+		} else {
+			<p class="muted">Inga listor ännu. Skapa den första nedan.</p>
+		}
+		<form class="inline-form" method="post" action="/lists">
+			<input name="name" placeholder="Ny lista, t.ex. ICA" required maxlength="100" aria-label="Namn på ny lista"/>
+			<button class="btn primary">Skapa</button>
+		</form>
+	}
+}

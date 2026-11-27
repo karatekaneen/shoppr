@@ -1,0 +1,97 @@
+package views
+
+import (
+	"github.com/karatekaneen/shoppr/internal/store"
+	"strconv"
+)
+
+templ HistoryPage(page Page, list store.List, trips []store.TripSummary, stats, suggestions []store.ItemStat) {
+	@layout(page) {
+		@pageHeader(list.Name) {
+			<a href={ templ.URL(ListURL(list.ID)) }>← Till listan</a>
+		}
+		if len(suggestions) > 0 {
+			<section class="panel highlight">
+				<h2>Förslag på standardvaror</h2>
+				<p class="muted">De här köps så ofta att de kanske borde vara standardvaror.</p>
+				<ul class="rows">
+					for _, s := range suggestions {
+						<li>
+							<span>{ s.Name } <span class="muted">· köpt { strconv.Itoa(s.Count) } gånger</span></span>
+							<form method="post" action={ ListURL(list.ID, "staples") }>
+								<input type="hidden" name="return" value={ string(ReturnHistory) }/>
+								<input type="hidden" name="name" value={ s.Name }/>
+								<button class="btn">Gör till standard</button>
+							</form>
+						</li>
+					}
+				</ul>
+			</section>
+		}
+		<section class="panel">
+			<h2>Tidigare omgångar</h2>
+			<ul class="rows">
+				for _, t := range trips {
+					<li>
+						<a href={ templ.URL(ListURL(list.ID, "history", t.ID)) }>
+							{ date(ctx, t.EndedAt) } <span class="muted">{ clock(ctx, t.StartedAt) }–{ clock(ctx, t.EndedAt) }</span>
+						</a>
+						<span class="muted">{ itemCount(t.ItemCount) }</span>
+					</li>
+				}
+				if len(trips) == 0 {
+					<li class="muted">Inga avslutade omgångar ännu.</li>
+				}
+			</ul>
+		</section>
+		if len(stats) > 0 {
+			<section class="panel">
+				<h2>Statistik</h2>
+				<table class="stats">
+					<thead>
+						<tr><th>Vara</th><th>Antal köp</th><th>Köps var</th><th>Senast</th></tr>
+					</thead>
+					<tbody>
+						for _, s := range stats {
+							<tr>
+								<td>{ s.Name }</td>
+								<td>{ strconv.Itoa(s.Count) }</td>
+								<td>{ days(s.AvgInterval) }</td>
+								<td>{ date(ctx, s.LastBought) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</section>
+		}
+	}
+}
+
+templ TripPage(page Page, list store.List, trip store.Trip, items []store.Item) {
+	@layout(page) {
+		@pageHeader(date(ctx, trip.EndedAt)) {
+			<a href={ templ.URL(ListURL(list.ID, "history")) }>← Historik för { list.Name }</a>
+		}
+		<p class="muted">
+			Handlade { clock(ctx, trip.StartedAt) }–{ clock(ctx, trip.EndedAt) } ({ minutes(trip.StartedAt, trip.EndedAt) }).
+		</p>
+		<ul class="rows">
+			for _, it := range items {
+				<li>
+					<span>
+						{ it.Name }
+						if it.Quantity != "" {
+							<span class="muted">· { it.Quantity }</span>
+						}
+					</span>
+					if it.AddedByName != "" {
+						<span class="muted">{ it.AddedByName }</span>
+					}
+				</li>
+			}
+			if len(items) == 0 {
+				<li class="muted">Inget köptes.</li>
+			}
+		</ul>
+	}
+}

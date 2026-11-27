@@ -1,0 +1,47 @@
+package views
+
+import "github.com/karatekaneen/shoppr/internal/store"
+
+templ SettingsPage(page Page, list store.List, staples []store.Staple) {
+	@layout(page) {
+		@pageHeader(list.Name) {
+			<a href={ templ.URL(ListURL(list.ID)) }>← Till listan</a>
+		}
+		<section class="panel">
+			<h2>Byt namn</h2>
+			<form class="inline-form" method="post" action={ ListURL(list.ID, "rename") }>
+				<input name="name" value={ list.Name } required maxlength="100" aria-label="Namn"/>
+				<button class="btn">Spara</button>
+			</form>
+		</section>
+		<section class="panel">
+			<h2>Standardvaror</h2>
+			<p class="muted">Varor som alltid ska finnas hemma. De visas som en snabb checklista när du skriver listan.</p>
+			<ul class="rows">
+				for _, st := range staples {
+					<li>
+						<span>{ st.Name }</span>
+						<form method="post" action={ ListURL(list.ID, "staples", st.ID, "delete") }>
+							<button class="link danger" aria-label={ "Ta bort " + st.Name }>Ta bort</button>
+						</form>
+					</li>
+				}
+				if len(staples) == 0 {
+					<li class="muted">Inga standardvaror ännu.</li>
+				}
+			</ul>
+			<form class="inline-form" method="post" action={ ListURL(list.ID, "staples") }>
+				<input type="hidden" name="return" value={ string(ReturnSettings) }/>
+				<input name="name" placeholder="T.ex. kaffe" required maxlength="100" aria-label="Ny standardvara"/>
+				<button class="btn">Lägg till</button>
+			</form>
+		</section>
+		<section class="panel">
+			<h2>Ta bort listan</h2>
+			<p class="muted">Listan tas bort tillsammans med standardvaror och all historik.</p>
+			<form method="post" action={ ListURL(list.ID, "delete") } hx-confirm={ "Ta bort " + list.Name + " och all dess historik?" }>
+				<button class="btn danger">Ta bort listan</button>
+			</form>
+		</section>
+	}
+}

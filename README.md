@@ -1,8 +1,8 @@
 # Shoppr
 
 A small shared shopping list for a household. Server-rendered HTML with
-[htmx](https://htmx.org) and [Alpine.js](https://alpinejs.dev), a Go backend
-and SQLite. Installable as a PWA.
+[templ](https://templ.guide), [htmx](https://htmx.org) and
+[Alpine.js](https://alpinejs.dev), a Go backend and SQLite. Installable as a PWA.
 
 ## Features
 
@@ -44,6 +44,21 @@ Run the tests with:
 go test ./...
 node --test "internal/web/jstest/*.test.mjs"   # fuzzy matcher, no npm packages needed
 ```
+
+## Templates
+
+The user interface is written as [templ](https://templ.guide) components in
+`internal/web/views/*.templ`. The generated `*_templ.go` files are committed,
+so a plain `go build` works without the templ CLI. After changing a `.templ`
+file, regenerate them with:
+
+```sh
+go generate ./...
+```
+
+The templ CLI is pinned as a Go tool in `go.mod` (`go tool templ`), so no
+separate installation is needed. `go tool templ fmt internal/web/views`
+formats the components.
 
 ## Configuration
 
@@ -100,5 +115,6 @@ Whether to run the binary with systemd or in Docker is still an open question.
 ```
 cmd/shoppr          entry point and configuration
 internal/store      SQLite data access, migrations and statistics
-internal/web        HTTP handlers, authentication, templates and static files
+internal/web        HTTP handlers, authentication and static files
+internal/web/views  templ components
 ```

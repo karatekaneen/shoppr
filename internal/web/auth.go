@@ -18,6 +18,7 @@ import (
 	"golang.org/x/oauth2/endpoints"
 
 	"github.com/karatekaneen/shoppr/internal/store"
+	"github.com/karatekaneen/shoppr/internal/web/views"
 )
 
 const (
@@ -132,14 +133,8 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) error {
 	default:
 		message = "Inloggningen misslyckades. Försök igen."
 	}
-	return s.render.page(w, http.StatusOK, "login", layoutData{
-		Title: "Logga in",
-		Page: map[string]any{
-			"Google":  s.google != nil,
-			"DevUser": s.cfg.DevUserEmail,
-			"Error":   message,
-		},
-	})
+	page := s.page(store.User{}, "Logga in")
+	return s.render(w, r, http.StatusOK, views.LoginPage(page, s.google != nil, s.cfg.DevUserEmail, message))
 }
 
 func (s *Server) devLogin(w http.ResponseWriter, r *http.Request) error {

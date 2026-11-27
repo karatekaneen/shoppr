@@ -1,0 +1,105 @@
+package views
+
+import (
+	"fmt"
+	"github.com/karatekaneen/shoppr/internal/store"
+)
+
+// Items renders the polled part of a list page. When the trip has changed
+// since the page was rendered, the server answers the poll with a refresh.
+templ Items(v ItemsView) {
+	<div
+		id="items"
+		hx-get={ fmt.Sprintf("%s?trip=%d&status=%s", ListURL(v.List.ID, "items"), v.Trip.ID, v.Trip.Status) }
+		hx-trigger="every 10s"
+		hx-swap="outerHTML"
+	>
+		if v.Trip.Status == store.TripPlanned && len(v.Staples) > 0 {
+			<section class="staples" aria-label="Standardvaror">
+				<h2>Standardvaror – tryck på det som börjar ta slut</h2>
+				<div class="chips">
+					for _, st := range v.Staples {
+						@stapleChip(v.List, st, v.OnList[st.ID])
+					}
+				</div>
+			</section>
+		}
+		<ul class="items">
+			for _, it := range v.Items {
+				@item(v.List, it)
+			}
+			if len(v.Items) == 0 {
+				<li class="empty">Listan är tom.</li>
+			}
+		</ul>
+	</div>
+}
+
+templ stapleChip(list store.List, st store.Staple, onList bool) {
+	<button
+		class={ "chip", templ.KV("on-list", onList) }
+		hx-post={ ListURL(list.ID, "staples", st.ID, "add") }
+		hx-target="#items"
+		hx-swap="outerHTML"
+		hx-sync="#items:replace"
+		disabled?={ onList }
+	>
+		if onList {
+			✓ { st.Name }
+		} else {
+			+ { st.Name }
+		}
+	</button>
+}
+
+templ item(list store.List, it store.Item) {
+	<li class={ "item", templ.KV("checked", it.Checked) }>
+		<button
+			class="check"
+			hx-post={ ListURL(list.ID, "items", it.ID, "toggle") }
+			hx-target="#items"
+			hx-swap="outerHTML"
+			hx-sync="#items:replace"
+			aria-pressed={ fmt.Sprint(it.Checked) }
+		>
+			<span class="box" aria-hidden="true"></span>
+			<span class="name">{ it.Name }</span>
+			if it.Quantity != "" {
+				<span class="qty">{ it.Quantity }</span>
+			}
+			if it.AddedByName != "" {
+				<span class="by">{ it.AddedByName }</span>
+			}
+		</button>
+		if !it.Checked {
+			<button
+				class="delete"
+				hx-post={ ListURL(list.ID, "items", it.ID, "delete") }
+				hx-target="#items"
+				hx-swap="outerHTML"
+				hx-sync="#items:replace"
+				aria-label={ "Ta bort " + it.Name }
+				title="Ta bort"
+			>×</button>
+		}
+	</li>
+}
+
+// Undo is swapped in out of band after an item change. A nil view clears it.
+templ Undo(v *UndoView) {
+	<div id="undo" hx-swap-oob="true">
+		if v != nil {
+			<div class="toast" x-data="{ show: true }" x-init="setTimeout(() => show = false, 6000)" x-show="show" x-transition.opacity>
+				<span><strong>{ v.Item.Name }</strong> avbockad</span>
+				<button
+					class="btn"
+					hx-post={ ListURL(v.ListID, "items", v.Item.ID, "uncheck") }
+					hx-target="#items"
+					hx-swap="outerHTML"
+					hx-sync="#items:replace"
+					@click="show = false"
+				>Ångra</button>
+			</div>
+		}
+	</div>
+}

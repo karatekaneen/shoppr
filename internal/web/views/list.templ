@@ -1,0 +1,90 @@
+package views
+
+import "github.com/karatekaneen/shoppr/internal/store"
+
+templ ListPage(page Page, items ItemsView, knownNames []string) {
+	@layout(page) {
+		@pageHeader(items.List.Name) {
+			<a href={ templ.URL(ListURL(items.List.ID, "history")) }>Historik</a>
+			<a href={ templ.URL(ListURL(items.List.ID, "settings")) }>Inställningar</a>
+		}
+		@tripBar(items.List, items.Trip)
+		@addItemForm(items.List)
+		@templ.JSONScript("known-items", knownNames)
+		@Items(items)
+		<div id="undo"></div>
+	}
+}
+
+templ tripBar(list store.List, trip store.Trip) {
+	if trip.Status == store.TripActive {
+		<section class="trip-bar active" data-wake-lock>
+			<span>Handlar sedan <time datetime={ isoTime(trip.StartedAt) }>{ clock(ctx, trip.StartedAt) }</time></span>
+			<form method="post" action={ ListURL(list.ID, "stop") }>
+				<button class="btn">Stoppa handling</button>
+			</form>
+		</section>
+	} else {
+		<section class="trip-bar planned">
+			<span class="muted">Skriv listan och starta när du är i butiken.</span>
+			<form method="post" action={ ListURL(list.ID, "start") }>
+				<button class="btn primary">Starta handling</button>
+			</form>
+		</section>
+	}
+}
+
+// addItemForm is the name and quantity form. The name field fuzzy searches
+// previous items in the browser, see static/app.js.
+templ addItemForm(list store.List) {
+	<form
+		class="add-item"
+		method="post"
+		action={ ListURL(list.ID, "items") }
+		hx-post={ ListURL(list.ID, "items") }
+		hx-target="#items"
+		hx-swap="outerHTML"
+		hx-sync="#items:replace"
+		x-data="itemPicker"
+		@htmx:after-request="if ($event.detail.successful && $event.target === $el) added()"
+	>
+		<div class="picker">
+			<input
+				name="name"
+				placeholder="Vara"
+				required
+				maxlength="100"
+				autocomplete="off"
+				autocapitalize="sentences"
+				aria-label="Vara"
+				role="combobox"
+				aria-autocomplete="list"
+				aria-controls="item-suggestions"
+				:aria-expanded="showList"
+				:aria-activedescendant="showList && active >= 0 ? 'suggestion-' + active : null"
+				x-model="query"
+				@input="typed()"
+				@focus="open = true"
+				@blur="open = false"
+				@keydown.down.prevent="move(1)"
+				@keydown.up.prevent="move(-1)"
+				@keydown.enter="enter($event)"
+				@keydown.escape="open = false"
+			/>
+			<ul id="item-suggestions" class="suggestions" role="listbox" aria-label="Tidigare varor" x-show="showList" x-cloak>
+				<template x-for="(result, i) in results" :key="result.item">
+					<li
+						role="option"
+						:id="'suggestion-' + i"
+						:aria-selected="i === active"
+						:class="{ active: i === active }"
+						@mousedown.prevent
+						@click="choose(i)"
+					><template x-for="segment in segments(result)"><span :class="{ hit: segment.hit }" x-text="segment.text"></span></template></li>
+				</template>
+			</ul>
+		</div>
+		<input name="quantity" class="qty" placeholder="Antal" maxlength="30" autocomplete="off" aria-label="Antal"/>
+		<button class="btn primary" aria-label="Lägg till">+</button>
+	</form>
+}

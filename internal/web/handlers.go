@@ -2,11 +2,11 @@ package web
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 
 	"github.com/karatekaneen/shoppr/internal/store"
+	"github.com/karatekaneen/shoppr/internal/web/views"
 )
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -14,10 +14,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request, u store.User) erro
 	if err != nil {
 		return err
 	}
-	return s.render.page(w, http.StatusOK, "home", layoutData{
-		User: u,
-		Page: map[string]any{"Lists": lists},
-	})
+	return s.render(w, r, http.StatusOK, views.HomePage(s.page(u, ""), lists))
 }
 
 func (s *Server) createList(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -29,7 +26,7 @@ func (s *Server) createList(w http.ResponseWriter, r *http.Request, u store.User
 	return nil
 }
 
-func listURL(listID int64) string { return fmt.Sprintf("/lists/%d", listID) }
+func listURL(listID int64) string { return views.ListURL(listID) }
 
 // listFromPath loads the list named by the {list} path value.
 func (s *Server) listFromPath(r *http.Request, u store.User) (store.List, error) {
@@ -40,35 +37,19 @@ func (s *Server) listFromPath(r *http.Request, u store.User) (store.List, error)
 	return s.store.List(r.Context(), u.HouseholdID, id)
 }
 
-// itemsView is the data of the "items" partial.
-type itemsView struct {
-	List    store.List
-	Trip    store.Trip
-	Items   []store.Item
-	Staples []store.Staple
-	// OnList holds the ids of staples that are already on the trip, unchecked.
-	OnList map[int64]bool
-}
-
-// undoView is the data of the "undo" partial.
-type undoView struct {
-	ListID int64
-	Item   store.Item
-}
-
-func (s *Server) loadItemsView(r *http.Request, u store.User, l store.List) (itemsView, error) {
+func (s *Server) loadItemsView(r *http.Request, u store.User, l store.List) (views.ItemsView, error) {
 	ctx := r.Context()
 	trip, err := s.store.CurrentTrip(ctx, u.HouseholdID, l.ID)
 	if err != nil {
-		return itemsView{}, err
+		return views.ItemsView{}, err
 	}
 	items, err := s.store.Items(ctx, u.HouseholdID, trip.ID)
 	if err != nil {
-		return itemsView{}, err
+		return views.ItemsView{}, err
 	}
 	staples, err := s.store.Staples(ctx, u.HouseholdID, l.ID)
 	if err != nil {
-		return itemsView{}, err
+		return views.ItemsView{}, err
 	}
 
 	unchecked := map[string]bool{}
@@ -83,7 +64,7 @@ func (s *Server) loadItemsView(r *http.Request, u store.User, l store.List) (ite
 			onList[st.ID] = true
 		}
 	}
-	return itemsView{List: l, Trip: trip, Items: items, Staples: staples, OnList: onList}, nil
+	return views.ItemsView{List: l, Trip: trip, Items: items, Staples: staples, OnList: onList}, nil
 }
 
 func (s *Server) listPage(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -99,21 +80,12 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	return s.render.page(w, http.StatusOK, "list", layoutData{
-		User:  u,
-		Title: l.Name,
-		Page: map[string]any{
-			"List":       l,
-			"Trip":       view.Trip,
-			"Items":      view,
-			"KnownNames": names,
-		},
-	})
+	return s.render(w, r, http.StatusOK, views.ListPage(s.page(u, l.Name), view, names))
 }
 
 // renderItems responds with the items partial, optionally followed by the
 // out-of-band undo toast.
-func (s *Server) renderItems(w http.ResponseWriter, r *http.Request, u store.User, l store.List, undo *undoView) error {
+func (s *Server) renderItems(w http.ResponseWriter, r *http.Request, u store.User, l store.List, undo *views.UndoView) error {
 	view, err := s.loadItemsView(r, u, l)
 	if err != nil {
 		return err
@@ -123,7 +95,7 @@ func (s *Server) renderItems(w http.ResponseWriter, r *http.Request, u store.Use
 		return nil
 	}
 	// Every item change replaces the previous undo toast (nil clears it).
-	return s.render.partials(w, http.StatusOK, fragment{"items", view}, fragment{"undo", undo})
+	return s.render(w, r, http.StatusOK, views.Items(view), views.Undo(undo))
 }
 
 func isConflict(err error) bool { return errors.Is(err, store.ErrConflict) }
@@ -151,7 +123,7 @@ func (s *Server) itemsPartial(w http.ResponseWriter, r *http.Request, u store.Us
 		return nil
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	return s.render.partials(w, http.StatusOK, fragment{"items", view})
+	return s.render(w, r, http.StatusOK, views.Items(view))
 }
 
 func (s *Server) addItem(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -203,9 +175,9 @@ func (s *Server) toggleItem(w http.ResponseWriter, r *http.Request, u store.User
 	if err := s.store.SetItemChecked(r.Context(), u.HouseholdID, l.ID, it.ID, checked); err != nil {
 		return err
 	}
-	var undo *undoView
+	var undo *views.UndoView
 	if checked {
-		undo = &undoView{ListID: l.ID, Item: it}
+		undo = &views.UndoView{ListID: l.ID, Item: it}
 	}
 	return s.renderItems(w, r, u, l, undo)
 }
@@ -266,11 +238,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u store.Us
 	if err != nil {
 		return err
 	}
-	return s.render.page(w, http.StatusOK, "settings", layoutData{
-		User:  u,
-		Title: "Inställningar för " + l.Name,
-		Page:  map[string]any{"List": l, "Staples": staples},
-	})
+	return s.render(w, r, http.StatusOK, views.SettingsPage(s.page(u, "Inställningar för "+l.Name), l, staples))
 }
 
 func (s *Server) renameList(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -301,7 +269,7 @@ func (s *Server) deleteList(w http.ResponseWriter, r *http.Request, u store.User
 // stapleReturnURL picks where to go after changing staples. Only known pages
 // are allowed so the form value cannot redirect elsewhere.
 func stapleReturnURL(r *http.Request, listID int64) string {
-	if r.FormValue("return") == "history" {
+	if views.StapleReturn(r.FormValue("return")) == views.ReturnHistory {
 		return listURL(listID) + "/history"
 	}
 	return listURL(listID) + "/settings"
@@ -353,16 +321,8 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request, u store.Use
 	if err != nil {
 		return err
 	}
-	return s.render.page(w, http.StatusOK, "history", layoutData{
-		User:  u,
-		Title: "Historik för " + l.Name,
-		Page: map[string]any{
-			"List":        l,
-			"Trips":       trips,
-			"Stats":       stats,
-			"Suggestions": suggestions,
-		},
-	})
+	page := s.page(u, "Historik för "+l.Name)
+	return s.render(w, r, http.StatusOK, views.HistoryPage(page, l, trips, stats, suggestions))
 }
 
 func (s *Server) tripPage(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -386,9 +346,5 @@ func (s *Server) tripPage(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	return s.render.page(w, http.StatusOK, "trip", layoutData{
-		User:  u,
-		Title: l.Name,
-		Page:  map[string]any{"List": l, "Trip": trip, "Items": items},
-	})
+	return s.render(w, r, http.StatusOK, views.TripPage(s.page(u, l.Name), l, trip, items))
 }

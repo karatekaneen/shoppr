@@ -1,0 +1,80 @@
+package views
+
+templ layout(page Page) {
+	<!DOCTYPE html>
+	<html lang="sv">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+			<title>
+				if page.Title != "" {
+					{ page.Title } · Shoppr
+				} else {
+					Shoppr
+				}
+			</title>
+			<link rel="manifest" href="/manifest.webmanifest"/>
+			<meta name="theme-color" content="#2f7d4f"/>
+			<meta name="apple-mobile-web-app-capable" content="yes"/>
+			<link rel="icon" type="image/png" href="/static/icon-192.png"/>
+			<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
+			<link rel="stylesheet" href={ asset(page, "app.css") }/>
+			<script src={ asset(page, "htmx.min.js") } defer></script>
+			<script src={ asset(page, "fuzzy.js") } defer></script>
+			<script src={ asset(page, "app.js") } defer></script>
+			<script src={ asset(page, "alpine.min.js") } defer></script>
+		</head>
+		<body hx-boost="true">
+			<header class="topbar">
+				<a class="brand" href="/">Shoppr</a>
+				if page.User.ID != 0 {
+					<form method="post" action="/logout">
+						<button class="link" title={ "Inloggad som " + page.User.Email }>Logga ut</button>
+					</form>
+				}
+			</header>
+			<main>
+				{ children... }
+			</main>
+		</body>
+	</html>
+}
+
+// pageHeader shows a page title with navigation links.
+templ pageHeader(title string) {
+	<div class="page-header">
+		<h1>{ title }</h1>
+		<nav class="subnav">
+			{ children... }
+		</nav>
+	</div>
+}
+
+templ ErrorPage(page Page, message string) {
+	@layout(page) {
+		<section class="panel">
+			<h1>{ page.Title }</h1>
+			<p>{ message }</p>
+			<p><a href="/">Till startsidan</a></p>
+		</section>
+	}
+}
+
+templ LoginPage(page Page, google bool, devUser string, errorMessage string) {
+	@layout(page) {
+		<section class="panel login">
+			<h1>Logga in</h1>
+			if errorMessage != "" {
+				<p class="error">{ errorMessage }</p>
+			}
+			if google {
+				<a class="btn primary" href="/auth/google" hx-boost="false">Logga in med Google</a>
+			}
+			if devUser != "" {
+				<form method="post" action="/login/dev">
+					<button class="btn">Logga in som { devUser } (utveckling)</button>
+				</form>
+			}
+		</section>
+	}
+}
