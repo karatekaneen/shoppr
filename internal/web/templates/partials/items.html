@@ -1,0 +1,62 @@
+{{/* items renders the polled part of a list page. Data: itemsView. */}}
+{{define "items"}}
+<div id="items"
+     hx-get="/lists/{{.List.ID}}/items?trip={{.Trip.ID}}&amp;status={{.Trip.Status}}"
+     hx-trigger="every 10s"
+     hx-swap="outerHTML">
+  {{if and (eq .Trip.Status "planned") .Staples}}
+  <section class="staples" aria-label="Standardvaror">
+    <h2>Standardvaror – tryck på det som börjar ta slut</h2>
+    <div class="chips">
+      {{range .Staples}}
+      <button class="chip{{if index $.OnList .ID}} on-list{{end}}"
+              hx-post="/lists/{{$.List.ID}}/staples/{{.ID}}/add"
+              hx-target="#items" hx-swap="outerHTML" hx-sync="#items:replace"
+              {{if index $.OnList .ID}}disabled{{end}}>
+        {{if index $.OnList .ID}}✓{{else}}+{{end}} {{.Name}}
+      </button>
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+
+  <ul class="items">
+    {{range .Items}}
+    <li class="item{{if .Checked}} checked{{end}}">
+      <button class="check"
+              hx-post="/lists/{{$.List.ID}}/items/{{.ID}}/toggle"
+              hx-target="#items" hx-swap="outerHTML" hx-sync="#items:replace"
+              aria-pressed="{{.Checked}}">
+        <span class="box" aria-hidden="true"></span>
+        <span class="name">{{.Name}}</span>
+        {{if .Quantity}}<span class="qty">{{.Quantity}}</span>{{end}}
+        {{if .AddedByName}}<span class="by">{{.AddedByName}}</span>{{end}}
+      </button>
+      {{if not .Checked}}
+      <button class="delete"
+              hx-post="/lists/{{$.List.ID}}/items/{{.ID}}/delete"
+              hx-target="#items" hx-swap="outerHTML" hx-sync="#items:replace"
+              aria-label="Ta bort {{.Name}}" title="Ta bort">×</button>
+      {{end}}
+    </li>
+    {{else}}
+    <li class="empty">Listan är tom.</li>
+    {{end}}
+  </ul>
+</div>
+{{end}}
+
+{{/* undo is swapped out-of-band after an item is checked off. Data: *undoView or nil. */}}
+{{define "undo"}}
+<div id="undo" hx-swap-oob="true">
+  {{with .}}
+  <div class="toast" x-data="{ show: true }" x-init="setTimeout(() => show = false, 6000)" x-show="show" x-transition.opacity>
+    <span><strong>{{.Item.Name}}</strong> avbockad</span>
+    <button class="btn"
+            hx-post="/lists/{{.ListID}}/items/{{.Item.ID}}/uncheck"
+            hx-target="#items" hx-swap="outerHTML" hx-sync="#items:replace"
+            @click="show = false">Ångra</button>
+  </div>
+  {{end}}
+</div>
+{{end}}

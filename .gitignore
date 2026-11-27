@@ -1,0 +1,11 @@
+# Build output
+/shoppr
+/bin/
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
+
+# Local environment
+.env

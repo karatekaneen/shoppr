@@ -1,0 +1,286 @@
+// Package web serves the shopping list user interface over HTTP.
+package web
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"text/template"
+	"time"
+
+	"github.com/karatekaneen/shoppr/internal/store"
+)
+
+// Config configures the web server.
+type Config struct {
+	// BaseURL is the public URL of the app, e.g. https://shoppr.example.ts.net.
+	BaseURL string
+	// Google enables sign in with Google. It is optional when DevUserEmail is set.
+	Google *GoogleConfig
+	// AllowedEmails lists the Google accounts that may sign in.
+	AllowedEmails []string
+	// DevUserEmail enables a sign in button that logs in as this user without
+	// any external provider. Only meant for local development.
+	DevUserEmail string
+	// Location is the time zone used when showing times. Defaults to time.Local.
+	Location *time.Location
+}
+
+// Server holds the dependencies of the HTTP handlers.
+type Server struct {
+	cfg    Config
+	store  *store.Store
+	log    *slog.Logger
+	render *renderer
+	google *googleAuth
+	sw     []byte
+}
+
+// New creates a Server.
+func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
+	if cfg.Location == nil {
+		cfg.Location = time.Local
+	}
+	cfg.BaseURL = strings.TrimSuffix(cfg.BaseURL, "/")
+	if cfg.Google == nil && cfg.DevUserEmail == "" {
+		return nil, errors.New("no sign in method configured: set up Google or a development user")
+	}
+	if cfg.Google != nil && len(cfg.AllowedEmails) == 0 {
+		return nil, errors.New("google sign in requires at least one allowed email")
+	}
+
+	rd, err := newRenderer(cfg.Location)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, store: st, log: log, render: rd}
+	if cfg.Google != nil {
+		s.google = newGoogleAuth(*cfg.Google, cfg.BaseURL+googleCallbackPath)
+	}
+	if s.sw, err = serviceWorker(rd.assetVersion); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Handler returns the root HTTP handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Public routes.
+	mux.Handle("GET /static/", s.staticHandler())
+	mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
+	mux.HandleFunc("GET /sw.js", s.serviceWorker)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	mux.Handle("GET /login", s.handle(s.loginPage))
+	mux.Handle("POST /login/dev", s.handle(s.devLogin))
+	mux.Handle("GET /auth/google", s.handle(s.googleStart))
+	mux.Handle("GET "+googleCallbackPath, s.handle(s.googleCallback))
+	mux.Handle("POST /logout", s.handle(s.logout))
+
+	// Routes that require a signed in user.
+	mux.Handle("GET /{$}", s.authed(s.home))
+	mux.Handle("POST /lists", s.authed(s.createList))
+	mux.Handle("GET /lists/{list}", s.authed(s.listPage))
+	mux.Handle("GET /lists/{list}/items", s.authed(s.itemsPartial))
+	mux.Handle("POST /lists/{list}/items", s.authed(s.addItem))
+	mux.Handle("POST /lists/{list}/items/{item}/toggle", s.authed(s.toggleItem))
+	mux.Handle("POST /lists/{list}/items/{item}/uncheck", s.authed(s.uncheckItem))
+	mux.Handle("POST /lists/{list}/items/{item}/delete", s.authed(s.deleteItem))
+	mux.Handle("POST /lists/{list}/start", s.authed(s.startTrip))
+	mux.Handle("POST /lists/{list}/stop", s.authed(s.stopTrip))
+	mux.Handle("GET /lists/{list}/settings", s.authed(s.settingsPage))
+	mux.Handle("POST /lists/{list}/rename", s.authed(s.renameList))
+	mux.Handle("POST /lists/{list}/delete", s.authed(s.deleteList))
+	mux.Handle("POST /lists/{list}/staples", s.authed(s.addStaple))
+	mux.Handle("POST /lists/{list}/staples/{staple}/delete", s.authed(s.deleteStaple))
+	mux.Handle("POST /lists/{list}/staples/{staple}/add", s.authed(s.addStapleItem))
+	mux.Handle("GET /lists/{list}/history", s.authed(s.historyPage))
+	mux.Handle("GET /lists/{list}/history/{trip}", s.authed(s.tripPage))
+	mux.Handle("/", s.handle(func(http.ResponseWriter, *http.Request) error { return store.ErrNotFound }))
+
+	var h http.Handler = mux
+	h = http.NewCrossOriginProtection().Handler(h)
+	h = securityHeaders(h)
+	h = s.recoverPanics(h)
+	h = s.logRequests(h)
+	return h
+}
+
+// handlerFunc is an HTTP handler that may fail.
+type handlerFunc func(w http.ResponseWriter, r *http.Request) error
+
+// userHandlerFunc is a handler for a signed in user.
+type userHandlerFunc func(w http.ResponseWriter, r *http.Request, u store.User) error
+
+func (s *Server) handle(h handlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := h(w, r); err != nil {
+			s.handleError(w, r, store.User{}, err)
+		}
+	})
+}
+
+func (s *Server) authed(h userHandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, err := s.currentUser(r)
+		if errors.Is(err, errNoSession) {
+			redirect(w, r, "/login")
+			return
+		}
+		if err == nil {
+			err = h(w, r, u)
+		}
+		if err != nil {
+			s.handleError(w, r, u, err)
+		}
+	})
+}
+
+// handleError maps errors to HTTP responses.
+func (s *Server) handleError(w http.ResponseWriter, r *http.Request, u store.User, err error) {
+	var (
+		status  int
+		title   string
+		message string
+	)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		status, title, message = http.StatusNotFound, "Hittades inte", "Sidan eller saken du letar efter finns inte."
+	case errors.Is(err, store.ErrInvalid):
+		status, title, message = http.StatusBadRequest, "Ogiltig uppgift", "Kontrollera det du skrev och försök igen."
+	case errors.Is(err, store.ErrConflict):
+		status, title, message = http.StatusConflict, "Det gick inte", "Listan har ändrats. Ladda om sidan och försök igen."
+	case errors.Is(err, errForbidden):
+		status, title, message = http.StatusForbidden, "Ingen behörighet", "Kontot har inte behörighet att använda appen."
+	case errors.Is(err, context.Canceled):
+		return
+	default:
+		status, title, message = http.StatusInternalServerError, "Något gick fel", "Försök igen om en stund."
+		s.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	}
+
+	if isHTMX(r) {
+		// htmx does not swap error responses; keep the body short.
+		http.Error(w, message, status)
+		return
+	}
+	data := layoutData{User: u, Title: title, Page: message}
+	if err := s.render.page(w, status, "error", data); err != nil {
+		s.log.ErrorContext(r.Context(), "render error page", "err", err)
+	}
+}
+
+// redirect sends the client to url; htmx requests are told to navigate fully.
+func redirect(w http.ResponseWriter, r *http.Request, url string) {
+	if isHTMX(r) && !isBoosted(r) {
+		w.Header().Set("HX-Redirect", url)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	http.Redirect(w, r, url, http.StatusSeeOther)
+}
+
+func isHTMX(r *http.Request) bool    { return r.Header.Get("HX-Request") == "true" }
+func isBoosted(r *http.Request) bool { return r.Header.Get("HX-Boosted") == "true" }
+
+// pathID parses a numeric path value. Invalid ids are reported as not found.
+func pathID(r *http.Request, name string) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, store.ErrNotFound
+	}
+	return id, nil
+}
+
+func (s *Server) staticHandler() http.Handler {
+	files := http.FileServerFS(staticFS)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("v") != "" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+const manifestJSON = `{
+  "name": "Shoppr",
+  "short_name": "Shoppr",
+  "description": "Gemensam inköpslista",
+  "lang": "sv",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f4",
+  "theme_color": "#2f7d4f",
+  "icons": [
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
+`
+
+func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write([]byte(manifestJSON))
+}
+
+// serviceWorkerTemplate caches static assets for fast start-up. Pages are
+// always fetched from the network since the list must be up to date.
+var serviceWorkerTemplate = template.Must(template.New("sw").Parse(`// Generated by the server.
+const CACHE = "shoppr-{{.Version}}";
+const ASSETS = [{{range $i, $a := .Assets}}{{if $i}}, {{end}}"{{$a}}?v={{$.Version}}"{{end}}];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== self.location.origin || !url.pathname.startsWith("/static/")) {
+    return;
+  }
+  event.respondWith(
+    caches.match(event.request).then((cached) => cached || fetch(event.request)),
+  );
+});
+`))
+
+func serviceWorker(version string) ([]byte, error) {
+	assets, err := staticAssets()
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(assets)
+	var buf bytes.Buffer
+	err = serviceWorkerTemplate.Execute(&buf, map[string]any{"Version": version, "Assets": assets})
+	if err != nil {
+		return nil, fmt.Errorf("render service worker: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Server) serviceWorker(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(s.sw)
+}

@@ -1,0 +1,99 @@
+# Shoppr
+
+A small shared shopping list for a household. Server-rendered HTML with
+[htmx](https://htmx.org) and [Alpine.js](https://alpinejs.dev), a Go backend
+and SQLite. Installable as a PWA.
+
+## Features
+
+- Several lists, each with its own staples and history.
+- Staples (things that should always be at home) are shown as a quick
+  checklist while writing the list; tap the ones that are running low.
+- Items have a name, an optional quantity and remember who added them.
+  Autocompletion suggests items added before.
+- **Starta handling / Stoppa handling** starts and stops a shopping trip.
+  Items not checked off are moved to the next trip when a trip is stopped.
+- Checked items are struck through and stay on the list, with an undo button.
+- The screen is kept on during an active trip (Screen Wake Lock API).
+- The list is polled every 10 seconds so both people see each other's changes.
+- History of previous trips, purchase statistics and suggestions for new
+  staples (items bought on at least half of the last 10 trips).
+- Prepared for multiple tenants: all data is scoped to a household, which is
+  hard-coded to a single one for now.
+
+The user interface is in Swedish; the source code is in English.
+
+## Running locally
+
+Requires Go 1.26 or later.
+
+```sh
+SHOPPR_DEV_USER=you@example.com go run ./cmd/shoppr
+```
+
+Open <http://localhost:8080> and sign in with the development user. No Google
+credentials are needed in development.
+
+Run the tests with:
+
+```sh
+go test ./...
+```
+
+## Configuration
+
+All configuration is read from environment variables.
+
+| Variable                      | Default                 | Description                                                         |
+|-------------------------------|-------------------------|---------------------------------------------------------------------|
+| `SHOPPR_ADDR`                 | `127.0.0.1:8080`        | Address to listen on.                                               |
+| `SHOPPR_DB`                   | `shoppr.db`             | Path to the SQLite database. Created and migrated on start.         |
+| `SHOPPR_BASE_URL`             | `http://localhost:8080` | Public URL. Used for the OAuth redirect and secure cookies.         |
+| `SHOPPR_GOOGLE_CLIENT_ID`     |                         | OAuth client id. Enables sign in with Google.                       |
+| `SHOPPR_GOOGLE_CLIENT_SECRET` |                         | OAuth client secret.                                                |
+| `SHOPPR_ALLOWED_EMAILS`       |                         | Comma-separated Google accounts allowed to sign in.                 |
+| `SHOPPR_DEV_USER`             |                         | Enables a sign-in button for this email. **Development only.**      |
+| `SHOPPR_TIMEZONE`             | `Europe/Stockholm`      | Time zone used when showing times.                                  |
+| `SHOPPR_LOG_LEVEL`            | `info`                  | `debug`, `info`, `warn` or `error`. Polling requests log at debug.  |
+| `SHOPPR_LOG_FORMAT`           | `text`                  | `text` or `json`.                                                   |
+
+Either Google or a development user must be configured.
+
+### Sign in with Google
+
+1. In Google Cloud Console, create an OAuth client of type *Web application*.
+2. Add `https://<your-host>/auth/google/callback` as an authorized redirect URI.
+3. Set `SHOPPR_BASE_URL`, `SHOPPR_GOOGLE_CLIENT_ID`,
+   `SHOPPR_GOOGLE_CLIENT_SECRET` and `SHOPPR_ALLOWED_EMAILS`, and leave
+   `SHOPPR_DEV_USER` unset.
+
+The redirect happens in the browser, so this works on a host that is only
+reachable over Tailscale.
+
+## Deploying on a Raspberry Pi behind Tailscale
+
+The binary is pure Go (no cgo), so it cross-compiles directly:
+
+```sh
+GOOS=linux GOARCH=arm64 go build -o shoppr ./cmd/shoppr
+```
+
+A PWA requires HTTPS. The simplest option is to keep Shoppr listening on
+localhost and let Tailscale terminate TLS with its certificate for the
+MagicDNS name:
+
+```sh
+tailscale serve --bg 8080
+```
+
+Then set `SHOPPR_BASE_URL=https://<machine>.<tailnet>.ts.net`.
+
+Whether to run the binary with systemd or in Docker is still an open question.
+
+## Layout
+
+```
+cmd/shoppr          entry point and configuration
+internal/store      SQLite data access, migrations and statistics
+internal/web        HTTP handlers, authentication, templates and static files
+```

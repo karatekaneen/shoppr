@@ -1,0 +1,17 @@
+{{define "content"}}
+<h1>Listor</h1>
+{{with .Page.Lists}}
+<ul class="cards">
+  {{range .}}
+  <li><a class="card" href="/lists/{{.ID}}">{{.Name}}</a></li>
+  {{end}}
+</ul>
+{{else}}
+<p class="muted">Inga listor ännu. Skapa den första nedan.</p>
+{{end}}
+
+<form class="inline-form" method="post" action="/lists">
+  <input name="name" placeholder="Ny lista, t.ex. ICA" required maxlength="100" aria-label="Namn på ny lista">
+  <button class="btn primary">Skapa</button>
+</form>
+{{end}}
