@@ -257,7 +257,7 @@ func TestShoppingFlow(t *testing.T) {
 	resp = app.get("/lists/1")
 	is.True(strings.Contains(resp.body, `<span class="name">Kaffe</span>`))
 	is.True(!strings.Contains(resp.body, `<span class="name">Mjölk</span>`))
-	is.True(strings.Contains(resp.body, `"Mjölk"`)) // names for fuzzy finding
+	is.True(strings.Contains(resp.body, `&#34;Mjölk&#34;`)) // names for fuzzy finding
 
 	resp = app.get("/lists/1/history")
 	is.Equal(resp.status, http.StatusOK)
@@ -553,4 +553,143 @@ func TestGoogleLoginRejectsUnknownAccounts(t *testing.T) {
 			is.Equal(app.get("/").status, http.StatusSeeOther)
 		})
 	}
+}
+
+func TestDevLoginRequiresLocalhost(t *testing.T) {
+	is := is.New(t)
+	log := slog.New(slog.DiscardHandler)
+	for _, base := range []string{"https://shoppr.example.ts.net", "http://192.168.1.10:8080"} {
+		_, err := web.New(web.Config{DevUserEmail: devEmail, BaseURL: base}, nil, log)
+		is.True(err != nil) // anyone reaching the server could sign in
+	}
+	for _, base := range []string{"http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"} {
+		_, err := web.New(web.Config{DevUserEmail: devEmail, BaseURL: base}, nil, log)
+		is.NoErr(err)
+	}
+	_, err := web.New(web.Config{DevUserEmail: devEmail, BaseURL: "not a url"}, nil, log)
+	is.True(err != nil)
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	app.devLogin()
+
+	resp := app.get("/")
+	csp := resp.header.Get("Content-Security-Policy")
+	is.True(strings.Contains(csp, "default-src 'self'"))
+	is.True(strings.Contains(csp, "frame-ancestors 'none'"))
+	is.True(!strings.Contains(csp, "script-src 'self' 'unsafe-inline'")) // no inline scripts
+	is.Equal(resp.header.Get("X-Frame-Options"), "DENY")
+	is.Equal(resp.header.Get("X-Content-Type-Options"), "nosniff")
+	is.Equal(resp.header.Get("Cache-Control"), "private, no-cache") // private pages
+	is.Equal(resp.header.Get("Strict-Transport-Security"), "")      // plain HTTP in tests
+
+	is.Equal(app.get("/static/").status, http.StatusNotFound) // no directory listing
+}
+
+func TestLargeBodiesAreRejected(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	app.devLogin()
+
+	resp := app.post("/households", url.Values{"name": {strings.Repeat("x", 100_000)}})
+	is.True(resp.status >= 400) // the form cannot be read past the limit
+
+	users, err := app.store.Users(t.Context())
+	is.NoErr(err)
+	households, err := app.store.Households(t.Context(), users[0].ID)
+	is.NoErr(err)
+	is.Equal(len(households), 0)
+}
+
+func TestUserInputIsEscaped(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	app.devLogin()
+	const evil = `<img src=x onerror=alert(1)>"'`
+	app.createHousehold(evil)
+	app.post("/households/1/lists", url.Values{"name": {evil}})
+	app.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {evil}, "quantity": {evil}})
+
+	for _, path := range []string{"/", "/households/1", "/lists/1", "/lists/1/settings"} {
+		body := app.get(path).body
+		is.True(!strings.Contains(body, "<img src=x")) // escaped everywhere
+	}
+}
+
+// TestEveryRouteIsScopedToMembers creates a household with data in every
+// table and then tries every route on it as a user who is not a member.
+func TestEveryRouteIsScopedToMembers(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+
+	owner := app.as("owner@example.com")
+	owner.createHousehold("Hemmet")
+	owner.post("/households/1/lists", url.Values{"name": {"ICA"}})
+	owner.post("/lists/1/staples", url.Values{"name": {"Kaffe"}})
+	owner.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Mjölk"}})
+	owner.post("/lists/1/start", nil)
+	owner.htmx(http.MethodPost, "/lists/1/items/1/toggle", nil)
+	owner.post("/lists/1/stop", url.Values{"cost": {"100"}}) // trip 1 is finished, trip 2 is open
+	owner.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Bröd"}})
+	invitee := app.as("invitee@example.com")
+	owner.post("/households/1/invitations", url.Values{"user": {"2"}})
+
+	outsider := app.as("outsider@example.com")
+	outsider.createHousehold("Eget") // a real member elsewhere, household 2
+
+	routes := []struct{ method, path string }{
+		{"GET", "/households/1"},
+		{"POST", "/households/1/rename"},
+		{"POST", "/households/1/archive"},
+		{"POST", "/households/1/restore"},
+		{"POST", "/households/1/lists"},
+		{"POST", "/households/1/invitations"},
+		{"POST", "/households/1/invitations/1/revoke"},
+		{"POST", "/households/1/members/1/remove"},
+		{"POST", "/invitations/1/accept"},
+		{"POST", "/invitations/1/decline"},
+		{"GET", "/lists/1"},
+		{"GET", "/lists/1/items?trip=2&status=planned"},
+		{"POST", "/lists/1/items"},
+		{"POST", "/lists/1/items/2/toggle"},
+		{"POST", "/lists/1/items/2/uncheck"},
+		{"POST", "/lists/1/items/2/delete"},
+		{"POST", "/lists/1/start"},
+		{"POST", "/lists/1/stop"},
+		{"GET", "/lists/1/settings"},
+		{"POST", "/lists/1/rename"},
+		{"POST", "/lists/1/delete"},
+		{"POST", "/lists/1/staples"},
+		{"POST", "/lists/1/staples/1/delete"},
+		{"POST", "/lists/1/staples/1/add"},
+		{"GET", "/lists/1/history"},
+		{"GET", "/lists/1/history/1"},
+		{"POST", "/lists/1/history/1/cost"},
+		{"GET", "/lists/1/stats"},
+	}
+	form := url.Values{"name": {"Intrång"}, "user": {"3"}, "cost": {"1"}, "quantity": {"1"}}
+	for _, rt := range routes {
+		var resp response
+		if rt.method == "GET" {
+			resp = outsider.do(rt.method, rt.path, nil, map[string]string{"HX-Request": "true"})
+		} else {
+			resp = outsider.do(rt.method, rt.path, form, map[string]string{"HX-Request": "true"})
+		}
+		if resp.status != http.StatusNotFound {
+			t.Errorf("%s %s as a non-member: status %d, want 404", rt.method, rt.path, resp.status)
+		}
+	}
+
+	// Nothing changed: the owner still sees everything as it was.
+	h, err := app.store.Household(t.Context(), 1, 1)
+	is.NoErr(err)
+	is.Equal(h.Name, "Hemmet")
+	is.True(!h.Archived())
+	page := owner.get("/lists/1").body
+	is.True(strings.Contains(page, `<span class="name">Bröd</span>`))
+	is.True(strings.Contains(owner.get("/lists/1/settings").body, "Ta bort Kaffe"))
+	is.True(strings.Contains(owner.get("/lists/1/history").body, "100 kr"))
+	is.True(strings.Contains(invitee.get("/").body, "owner bjöd in dig")) // invitation intact
 }

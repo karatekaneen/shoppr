@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,6 +56,15 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 	}
 	if cfg.Google != nil && len(cfg.AllowedEmails) == 0 {
 		return nil, errors.New("google sign in requires at least one allowed email")
+	}
+	base, err := url.Parse(cfg.BaseURL)
+	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
+		return nil, fmt.Errorf("invalid base URL %q", cfg.BaseURL)
+	}
+	// The development sign in lets anyone who can reach the server in as the
+	// development user, so it must never be enabled on a reachable server.
+	if cfg.DevUserEmail != "" && !isLoopback(base.Hostname()) {
+		return nil, errors.New("development sign in is only allowed when the base URL is localhost")
 	}
 
 	version, err := hashFS(staticFS)
@@ -118,9 +129,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /lists/{list}/stats", s.authed(s.statsPage))
 	mux.Handle("/", s.handle(func(http.ResponseWriter, *http.Request) error { return store.ErrNotFound }))
 
+	csrf := http.NewCrossOriginProtection()
+	if err := csrf.AddTrustedOrigin(s.cfg.BaseURL); err != nil {
+		s.log.Warn("base URL is not a valid trusted origin", "err", err)
+	}
+
 	var h http.Handler = mux
-	h = http.NewCrossOriginProtection().Handler(h)
-	h = securityHeaders(h)
+	h = csrf.Handler(h)
+	h = limitBody(h)
+	h = securityHeaders(h, s.secureCookies())
 	h = s.recoverPanics(h)
 	h = s.logRequests(h)
 	return h
@@ -202,6 +219,15 @@ func redirect(w http.ResponseWriter, r *http.Request, url string) {
 func isHTMX(r *http.Request) bool    { return r.Header.Get("HX-Request") == "true" }
 func isBoosted(r *http.Request) bool { return r.Header.Get("HX-Boosted") == "true" }
 
+// isLoopback reports whether host is localhost or a loopback address.
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // formID parses a numeric form value. Invalid ids are reported as invalid input.
 func formID(r *http.Request, name string) (int64, error) {
 	id, err := strconv.ParseInt(r.FormValue(name), 10, 64)
@@ -223,6 +249,10 @@ func pathID(r *http.Request, name string) (int64, error) {
 func (s *Server) staticHandler() http.Handler {
 	files := http.FileServerFS(staticFS)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r) // no directory listings
+			return
+		}
 		if r.URL.Query().Get("v") != "" {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {

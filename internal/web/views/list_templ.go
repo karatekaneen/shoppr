@@ -47,11 +47,7 @@ func ListPage(page Page, items ItemsView, knownNames []string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = addItemForm(items.List).Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templ.JSONScript("known-items", knownNames).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = addItemForm(items.List, knownNames).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -98,7 +94,7 @@ func tripBar(list store.List, trip store.Trip, itemCount int) templ.Component {
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(stopState(trip)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 20, Col: 63}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 19, Col: 63}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 			if templ_7745c5c3_Err != nil {
@@ -111,7 +107,7 @@ func tripBar(list store.List, trip store.Trip, itemCount int) templ.Component {
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(isoTime(trip.StartedAt)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 25, Col: 52}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 24, Col: 52}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 			if templ_7745c5c3_Err != nil {
@@ -124,7 +120,7 @@ func tripBar(list store.List, trip store.Trip, itemCount int) templ.Component {
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(clock(ctx, trip.StartedAt))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 25, Col: 83}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 24, Col: 83}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
@@ -137,7 +133,7 @@ func tripBar(list store.List, trip store.Trip, itemCount int) templ.Component {
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templruntime.NewAttributeExpression(ListURL(list.ID, "stop")).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 30, Col: 57}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 29, Col: 57}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 			if templ_7745c5c3_Err != nil {
@@ -150,7 +146,7 @@ func tripBar(list store.List, trip store.Trip, itemCount int) templ.Component {
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression(ListURL(list.ID, "stop")).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 34, Col: 75}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 33, Col: 75}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
 			if templ_7745c5c3_Err != nil {
@@ -168,7 +164,7 @@ func tripBar(list store.List, trip store.Trip, itemCount int) templ.Component {
 			var templ_7745c5c3_Var9 string
 			templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(itemWord(itemCount))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 50, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 49, Col: 31}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 			if templ_7745c5c3_Err != nil {
@@ -181,7 +177,7 @@ func tripBar(list store.List, trip store.Trip, itemCount int) templ.Component {
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(ListURL(list.ID, "start")).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 52, Col: 57}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 51, Col: 57}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 			if templ_7745c5c3_Err != nil {
@@ -213,7 +209,7 @@ func stopState(trip store.Trip) string {
 
 // addItemForm is the name and quantity form. The name field fuzzy searches
 // previous items in the browser, see static/app.js.
-func addItemForm(list store.List) templ.Component {
+func addItemForm(list store.List, knownNames []string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -237,7 +233,7 @@ func addItemForm(list store.List) templ.Component {
 		var templ_7745c5c3_Var12 string
 		templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression(ListURL(list.ID, "items")).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 75, Col: 36}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 74, Col: 36}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var12)
 		if templ_7745c5c3_Err != nil {
@@ -250,13 +246,26 @@ func addItemForm(list store.List) templ.Component {
 		var templ_7745c5c3_Var13 string
 		templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(ListURL(list.ID, "items")).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 76, Col: 37}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 75, Col: 37}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\" hx-target=\"#items\" hx-swap=\"outerHTML\" hx-sync=\"#items:replace\" x-data=\"itemPicker\" @htmx:after-request=\"if ($event.detail.successful && $event.target === $el) added()\"><div class=\"picker\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "\" hx-target=\"#items\" hx-swap=\"outerHTML\" hx-sync=\"#items:replace\" x-data=\"itemPicker\" data-known-items=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var14 string
+		templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(jsonList(knownNames)).Resolve(ctx)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `list.templ`, Line: 82, Col: 41}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "\" @htmx:after-request=\"if ($event.detail.successful && $event.target === $el) added()\"><div class=\"picker\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -264,7 +273,7 @@ func addItemForm(list store.List) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<input class=\"input\" name=\"name\" placeholder=\"Lägg till vara…\" required maxlength=\"100\" autocomplete=\"off\" autocapitalize=\"sentences\" enterkeyhint=\"done\" aria-label=\"Vara\" role=\"combobox\" aria-autocomplete=\"list\" aria-controls=\"item-suggestions\" :aria-expanded=\"showList\" :aria-activedescendant=\"showList && active >= 0 ? 'suggestion-' + active : null\" x-model=\"query\" @input=\"typed()\" @focus=\"open = true\" @blur=\"open = false\" @keydown.down.prevent=\"move(1)\" @keydown.up.prevent=\"move(-1)\" @keydown.enter=\"enter($event)\" @keydown.escape=\"open = false\"><ul id=\"item-suggestions\" class=\"suggestions\" role=\"listbox\" aria-label=\"Tidigare varor\" x-show=\"showList\" x-cloak><template x-for=\"(result, i) in results\" :key=\"result.item\"><li role=\"option\" :id=\"'suggestion-' + i\" :aria-selected=\"i === active\" :class=\"{ active: i === active }\" @mousedown.prevent @click=\"choose(i)\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<input class=\"input\" name=\"name\" placeholder=\"Lägg till vara…\" required maxlength=\"100\" autocomplete=\"off\" autocapitalize=\"sentences\" enterkeyhint=\"done\" aria-label=\"Vara\" role=\"combobox\" aria-autocomplete=\"list\" aria-controls=\"item-suggestions\" :aria-expanded=\"showList\" :aria-activedescendant=\"showList && active >= 0 ? 'suggestion-' + active : null\" x-model=\"query\" @input=\"typed()\" @focus=\"open = true\" @blur=\"open = false\" @keydown.down.prevent=\"move(1)\" @keydown.up.prevent=\"move(-1)\" @keydown.enter=\"enter($event)\" @keydown.escape=\"open = false\"><ul id=\"item-suggestions\" class=\"suggestions\" role=\"listbox\" aria-label=\"Tidigare varor\" x-show=\"showList\" x-cloak><template x-for=\"(result, i) in results\" :key=\"result.item\"><li role=\"option\" :id=\"'suggestion-' + i\" :aria-selected=\"i === active\" :class=\"{ active: i === active }\" @mousedown.prevent @click=\"choose(i)\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -272,7 +281,7 @@ func addItemForm(list store.List) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<span><template x-for=\"segment in segments(result)\"><span :class=\"{ hit: segment.hit }\" x-text=\"segment.text\"></span></template></span></li></template></ul></div><input class=\"input qty-input\" name=\"quantity\" placeholder=\"Antal\" maxlength=\"30\" autocomplete=\"off\" enterkeyhint=\"done\" aria-label=\"Antal\"> <button class=\"btn primary icon\" style=\"height: 40px; width: 40px\" aria-label=\"Lägg till\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<span><template x-for=\"segment in segments(result)\"><span :class=\"{ hit: segment.hit }\" x-text=\"segment.text\"></span></template></span></li></template></ul></div><input class=\"input qty-input\" name=\"quantity\" placeholder=\"Antal\" maxlength=\"30\" autocomplete=\"off\" enterkeyhint=\"done\" aria-label=\"Antal\"> <button class=\"btn primary icon\" style=\"height: 40px; width: 40px\" aria-label=\"Lägg till\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -280,7 +289,7 @@ func addItemForm(list store.List) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</button></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</button></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -141,7 +141,6 @@ func (s *Server) itemsPartial(w http.ResponseWriter, r *http.Request, u store.Us
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	return s.render(w, r, http.StatusOK, views.Items(view))
 }
 

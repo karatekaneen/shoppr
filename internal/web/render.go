@@ -31,6 +31,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, comp
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Pages hold private data: browsers must revalidate and shared caches
+	// must not store them.
+	w.Header().Set("Cache-Control", "private, no-cache")
 	w.WriteHeader(status)
 	_, err := buf.WriteTo(w)
 	return err

@@ -8,8 +8,7 @@ import (
 templ ListPage(page Page, items ItemsView, knownNames []string) {
 	@listShell(page, items.List, TabList) {
 		@tripBar(items.List, items.Trip, len(items.Items))
-		@addItemForm(items.List)
-		@templ.JSONScript("known-items", knownNames)
+		@addItemForm(items.List, knownNames)
 		@Items(items)
 		<div id="undo"></div>
 	}
@@ -68,7 +67,7 @@ func stopState(trip store.Trip) string {
 
 // addItemForm is the name and quantity form. The name field fuzzy searches
 // previous items in the browser, see static/app.js.
-templ addItemForm(list store.List) {
+templ addItemForm(list store.List, knownNames []string) {
 	<form
 		class="add-item"
 		method="post"
@@ -78,6 +77,9 @@ templ addItemForm(list store.List) {
 		hx-swap="outerHTML"
 		hx-sync="#items:replace"
 		x-data="itemPicker"
+		// A data attribute rather than a JSON <script>: htmx is configured to
+		// drop script elements from swapped content.
+		data-known-items={ jsonList(knownNames) }
 		@htmx:after-request="if ($event.detail.successful && $event.target === $el) added()"
 	>
 		<div class="picker">

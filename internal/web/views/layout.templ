@@ -21,7 +21,9 @@ templ layout(page Page) {
 			<meta name="apple-mobile-web-app-capable" content="yes"/>
 			// htmx must not "settle" class and style attributes: they are owned by
 			// Alpine (x-show, :class) and would be reset after boosted navigation.
-			<meta name="htmx-config" content={ `{"attributesToSettle":[]}` }/>
+			// Defense in depth: never evaluate scripts or hx-on handlers that
+			// could arrive in a response; the app uses neither.
+			<meta name="htmx-config" content={ `{"attributesToSettle":[],"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true}` }/>
 			<link rel="icon" type="image/png" href="/static/icon-192.png"/>
 			<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
 			<link rel="preload" href="/static/inter-latin.woff2" as="font" type="font/woff2" crossorigin/>

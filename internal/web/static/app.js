@@ -29,7 +29,7 @@
   }
 
   // itemPicker is the name field of the add item form. It fuzzy searches the
-  // names of previously added items, which the page embeds as JSON.
+  // names of previously added items, which the form carries as JSON.
   document.addEventListener("alpine:init", () => {
     window.Alpine.data("itemPicker", () => ({
       form: null,
@@ -42,7 +42,7 @@
         // $refs is not reliable when methods are called from inside x-for.
         this.form = this.$el;
         try {
-          this.names = JSON.parse(document.getElementById("known-items").textContent) || [];
+          this.names = JSON.parse(this.$el.dataset.knownItems || "[]") || [];
         } catch {
           this.names = [];
         }

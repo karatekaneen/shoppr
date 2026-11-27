@@ -63,10 +63,11 @@ func TestListPageEmbedsKnownNames(t *testing.T) {
 	is.NoErr(ListPage(Page{}, view, []string{"Mjölk", "</script>"}).Render(t.Context(), &buf))
 	html := buf.String()
 
-	is.True(strings.Contains(html, `<script id="known-items" type="application/json">`))
-	is.True(strings.Contains(html, `"Mjölk"`))
-	is.True(strings.Contains(html, `name="htmx-config" content="{&#34;attributesToSettle&#34;:[]}"`)) // htmx must not reset x-show
-	is.Equal(strings.Count(html, "</script>"), 5)                                                     // four asset scripts and the JSON, none from the data
+	is.True(strings.Contains(html, `data-known-items="[&#34;Mjölk&#34;,&#34;\u003c/script\u003e&#34;]"`))
+	is.True(strings.Contains(html, `&#34;attributesToSettle&#34;:[]`)) // htmx must not reset x-show
+	is.True(strings.Contains(html, `&#34;allowEval&#34;:false`))
+	is.True(strings.Contains(html, `&#34;allowScriptTags&#34;:false`))
+	is.Equal(strings.Count(html, "</script>"), 4) // only the asset scripts
 }
 
 func TestNiceCeil(t *testing.T) {

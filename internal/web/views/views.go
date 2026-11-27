@@ -7,6 +7,7 @@ package views
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -411,6 +412,19 @@ func ListURL(listID int64, parts ...any) string {
 		fmt.Fprintf(&b, "/%v", p)
 	}
 	return b.String()
+}
+
+// jsonList encodes names as a JSON array for a data attribute. templ escapes
+// the attribute value, so the names cannot break out of it.
+func jsonList(names []string) string {
+	if names == nil {
+		names = []string{}
+	}
+	b, err := json.Marshal(names)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
 }
 
 func householdURL(id int64) string { return fmt.Sprintf("/households/%d", id) }
