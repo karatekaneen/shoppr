@@ -11,8 +11,57 @@ be installed on phones as a PWA.
 The user interface is in Swedish; all source code, comments and documentation
 are in English.
 
+## Screenshots
+
+<table>
+  <tr>
+    <th>Households and lists</th>
+    <th>Writing the list</th>
+    <th>Fuzzy finding</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/01-home.png" alt="Start page with an invitation and the household's lists"></td>
+    <td width="33%"><img src="docs/screenshots/02-list.png" alt="A planned trip with staples as quick picks"></td>
+    <td width="33%"><img src="docs/screenshots/03-fuzzy-search.png" alt="Fuzzy finding of previous items"></td>
+  </tr>
+  <tr>
+    <th>Shopping, with undo</th>
+    <th>Finishing with a cost</th>
+    <th>History</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/04-shopping.png" alt="An active trip with checked items and the undo toast"></td>
+    <td width="33%"><img src="docs/screenshots/05-finish-with-cost.png" alt="Finishing a trip and entering what it cost"></td>
+    <td width="33%"><img src="docs/screenshots/06-history.png" alt="History grouped by month with costs"></td>
+  </tr>
+  <tr>
+    <th>A finished trip</th>
+    <th>Statistics</th>
+    <th>Rhythm and favourites</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/07-trip.png" alt="A finished trip with its cost and items"></td>
+    <td width="33%"><img src="docs/screenshots/08-statistics.png" alt="Key figures and spending per week"></td>
+    <td width="33%"><img src="docs/screenshots/09-statistics-charts.png" alt="Weekday chart, most bought items and records"></td>
+  </tr>
+  <tr>
+    <th>Household and invitations</th>
+    <th>Dark mode</th>
+    <th></th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/10-household.png" alt="Household page with members and invitations"></td>
+    <td width="33%"><img src="docs/screenshots/11-dark-mode.png" alt="The list in dark mode"></td>
+    <td width="33%"></td>
+  </tr>
+</table>
+
+The screenshots are generated from demo data with `tools/screenshots/run.sh`
+and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
+
 ## Contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Architecture](#architecture)
 - [Data model](#data-model)
@@ -58,6 +107,8 @@ internal/web          HTTP handlers, authentication, middleware, static files
 internal/web/views    templ components (*.templ) and their generated Go code
 internal/web/static   CSS, JavaScript, fonts and icons, embedded into the binary
 internal/web/jstest   tests for the client-side fuzzy matcher
+tools/screenshots     demo data and a Playwright script for the README screenshots
+docs/screenshots      the generated screenshots
 ```
 
 The binary is self-contained: templates are compiled Go, and static files and
@@ -259,6 +310,17 @@ node --test "internal/web/jstest/*.test.mjs"   # fuzzy matcher, no npm packages 
 - `internal/web` tests run the whole HTTP stack with `httptest`, sign in
   several users at once and include a fake Google for the OAuth flow.
 - Assertions use [`github.com/matryer/is`](https://github.com/matryer/is).
+
+### Screenshots
+
+```sh
+tools/screenshots/run.sh
+```
+
+Builds the app, fills a temporary database with demo data
+(`tools/screenshots/seed`), starts the server and captures the screens with
+Playwright (`tools/screenshots/capture.cjs`) into `docs/screenshots`. It needs
+Node with Playwright and Chromium installed.
 
 ### Templates
 
