@@ -35,6 +35,9 @@ templ layout(page Page) {
 			<script src={ asset(page, "alpine.min.js") } defer></script>
 		</head>
 		<body hx-boost="true">
+			// A thin bar at the top while a navigation or form post takes a
+			// moment, see static/app.js.
+			<div class="loading-bar" aria-hidden="true"></div>
 			<header class="appbar">
 				<a class="brand" href="/">
 					<span class="brand-mark">
@@ -104,7 +107,11 @@ templ listShell(page Page, list store.List, active Tab) {
 
 templ tabLink(href, label string, current bool) {
 	if current {
-		<a href={ templ.URL(href) } aria-current="page">{ label }</a>
+		<a href={ templ.URL(href) } aria-current="page">
+			{ label }
+			// Glides between the tabs when switching, see app.css.
+			<span class="tab-indicator" aria-hidden="true"></span>
+		</a>
 	} else {
 		<a href={ templ.URL(href) }>{ label }</a>
 	}

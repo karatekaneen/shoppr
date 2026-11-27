@@ -462,3 +462,19 @@ func householdURL(id int64) string { return fmt.Sprintf("/households/%d", id) }
 func asset(page Page, name string) string {
 	return "/static/" + name + "?v=" + page.AssetVersion
 }
+
+// transitionName gives an element a stable view transition name, so that the
+// browser animates it from its old place to its new one when htmx swaps the
+// page (see static/app.js). Names must be unique on the page.
+func transitionName(kind string, id int64) templ.SafeCSS {
+	return templ.SafeCSS(fmt.Sprintf("view-transition-name: %s-%d;", kind, id))
+}
+
+// progressStyle is the width of the trip progress bar.
+func progressStyle(done, total int) templ.SafeCSS {
+	pct := 0.0
+	if total > 0 {
+		pct = float64(done) / float64(total) * 100
+	}
+	return templ.SafeCSS(fmt.Sprintf("width: %.1f%%;", pct))
+}

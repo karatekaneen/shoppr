@@ -783,3 +783,23 @@ func TestEventsAreSentWhenTheListChanges(t *testing.T) {
 	anna.post("/lists/1/start", nil)
 	is.True(readUntil("event: change"))
 }
+
+func TestDeleteItemCanBeUndone(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	app.devLogin()
+	app.createHousehold("Hemmet")
+	app.post("/households/1/lists", url.Values{"name": {"ICA"}})
+	app.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Mjölk"}, "quantity": {"2 l"}})
+
+	resp := app.htmx(http.MethodPost, "/lists/1/items/1/delete", nil)
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "borttagen")) // undo toast
+	is.True(strings.Contains(resp.body, `name="name" value="Mjölk"`))
+	is.True(strings.Contains(resp.body, `name="quantity" value="2 l"`))
+
+	// The toast's form adds the item again through the normal route.
+	resp = app.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Mjölk"}, "quantity": {"2 l"}})
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "Mjölk"))
+}

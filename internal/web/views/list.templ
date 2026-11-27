@@ -27,10 +27,10 @@ templ tripBar(list store.List, trip store.Trip) {
 				</div>
 				// Without JavaScript the button simply stops the trip.
 				<form method="post" action={ ListURL(list.ID, "stop") }>
-					<button class="btn" @click.prevent="stopping = !stopping" :aria-expanded="stopping">Avsluta</button>
+					<button class="btn" @click.prevent="stopping = !stopping; if (stopping) $nextTick(() => $refs.cost.focus())" :aria-expanded="stopping">Avsluta</button>
 				</form>
 			</div>
-			<form class="stop-panel" method="post" action={ ListURL(list.ID, "stop") } x-show="stopping" x-cloak>
+			<form class="stop-panel" method="post" action={ ListURL(list.ID, "stop") } x-show="stopping" x-cloak @keydown.escape="stopping = false">
 				<label for="trip-cost">Vad kostade det? <span class="faint">Valfritt</span></label>
 				<div class="money-input">
 					<input class="input num" id="trip-cost" name="cost" inputmode="decimal" autocomplete="off" placeholder="0" x-ref="cost"/>
@@ -107,8 +107,9 @@ templ addItemForm(list store.List, knownNames []string) {
 				@keydown.down.prevent="move(1)"
 				@keydown.up.prevent="move(-1)"
 				@keydown.enter="enter($event)"
-				@keydown.escape="open = false"
+				@keydown.escape="open ? open = false : $el.blur()"
 			/>
+			<kbd class="kbd-hint" aria-hidden="true" title="Tryck / för att lägga till">/</kbd>
 			<ul id="item-suggestions" class="suggestions" role="listbox" aria-label="Tidigare varor" x-show="showList" x-cloak>
 				<template x-for="(result, i) in results" :key="result.item">
 					<li

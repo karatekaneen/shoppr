@@ -206,7 +206,11 @@
       return;
     }
     const item = button.closest(".item");
-    const checked = item.classList.toggle("checked");
+    // The tap already toggled the item optimistically; make sure it shows
+    // what the queued request will do.
+    const checked = !path.endsWith("/uncheck");
+    item.classList.toggle("checked", checked);
+    item.classList.remove("optimistic");
     item.classList.add("pending");
     button.setAttribute("aria-pressed", String(checked));
     // The next tap should do the opposite; htmx re-reads changed attributes.
@@ -253,6 +257,238 @@
   if (location.pathname === "/login" && "caches" in window) {
     caches.delete("shoppr-pages").catch(() => {});
   }
+
+  // ---- Motion -------------------------------------------------------------
+
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  // View transitions let the browser animate between the old and the new
+  // page when htmx swaps content: items glide between "Att handla" and
+  // "I korgen", and pages fade softly into each other. Elements that should
+  // move carry a view-transition-name (see transitionName in views.go).
+  function configureTransitions() {
+    if (window.htmx) window.htmx.config.globalViewTransitions = !reducedMotion.matches;
+  }
+  document.addEventListener("DOMContentLoaded", configureTransitions);
+  reducedMotion.addEventListener("change", configureTransitions);
+
+  // Page navigations and partial updates animate differently (app.css).
+  document.addEventListener("htmx:beforeTransition", (event) => {
+    const target = event.detail.target;
+    document.documentElement.classList.toggle("vt-page", target === document.body);
+  });
+
+  function haptic(ms) {
+    if (!reducedMotion.matches && navigator.vibrate) {
+      try { navigator.vibrate(ms); } catch { /* not allowed */ }
+    }
+  }
+
+  // Optimistic check-off: the item changes at once, before the server
+  // answers. A failed request puts it back.
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const button = event.detail.elt;
+    if (event.defaultPrevented || !button || !button.matches || !button.matches("button.check")) return;
+    const item = button.closest(".item");
+    const checked = !item.classList.contains("checked");
+    item.classList.toggle("checked", checked);
+    item.classList.add("optimistic");
+    button.setAttribute("aria-pressed", String(checked));
+    haptic(8);
+  });
+  document.addEventListener("htmx:responseError", (event) => {
+    const button = event.detail.elt;
+    if (!button || !button.matches || !button.matches("button.check")) return;
+    const item = button.closest(".item");
+    if (!item || !item.classList.contains("optimistic")) return;
+    const checked = item.classList.toggle("checked");
+    item.classList.remove("optimistic");
+    button.setAttribute("aria-pressed", String(checked));
+  });
+
+  // A thin bar at the top of the page while a request takes a moment. Quick
+  // requests never show it, and the background refreshes of the list don't.
+  let loading = 0;
+  let loadingTimer = null;
+  let doneTimer = null;
+  const root = document.documentElement;
+
+  function isBackground(elt) {
+    return elt && elt.id === "items";
+  }
+
+  function requestEnded() {
+    loading = Math.max(0, loading - 1);
+    if (loading > 0) return;
+    clearTimeout(loadingTimer);
+    if (root.classList.contains("is-loading")) {
+      root.classList.remove("is-loading");
+      root.classList.add("loading-done");
+      doneTimer = setTimeout(() => root.classList.remove("loading-done"), 500);
+    }
+  }
+
+  // Count on the request itself: the element that sent it may be swapped
+  // out before htmx's own after-request event, which then never bubbles.
+  document.addEventListener("htmx:beforeSend", (event) => {
+    const xhr = event.detail.xhr;
+    if (isBackground(event.detail.elt) || !xhr) return;
+    loading++;
+    xhr.addEventListener("loadend", requestEnded, { once: true });
+    if (loading === 1) {
+      clearTimeout(doneTimer);
+      root.classList.remove("loading-done");
+      loadingTimer = setTimeout(() => root.classList.add("is-loading"), 150);
+    }
+  });
+
+  // ---- Keyboard ----------------------------------------------------------
+
+  // "/" jumps to the add item field, like search in many apps.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const t = event.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    const input = document.querySelector(".add-item input[name=name]");
+    if (!input) return;
+    event.preventDefault();
+    input.focus();
+    input.select();
+  });
+
+  // ---- Touch -------------------------------------------------------------
+
+  // Swipe an item right to check it off (or back), left to delete it, and
+  // press and hold to open its menu. Only touch and pen start gestures; a
+  // mouse keeps the plain click and the menu button.
+  const SWIPE_COMMIT = 72; // px
+  const LONG_PRESS = 450; // ms
+  let gesture = null;
+  let suppressClick = false;
+
+  function resetSwipe(item, animate) {
+    item.classList.remove("swiping", "armed", "swipe-right", "swipe-left");
+    if (animate) item.classList.add("settling");
+    item.style.removeProperty("--swipe");
+    if (animate) setTimeout(() => item.classList.remove("settling"), 260);
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" || !event.isPrimary) return;
+    const item = event.target.closest && event.target.closest("li.item");
+    if (!item || event.target.closest(".menu")) return;
+    gesture = {
+      item,
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      dx: 0,
+      mode: "pending", // pending, swipe, scroll, pressed
+      armed: false,
+      canDelete: !item.classList.contains("checked") && item.querySelector(".menu button.danger") !== null,
+      timer: setTimeout(() => {
+        if (!gesture || gesture.mode !== "pending") return;
+        const menuButton = item.querySelector(".menu-button");
+        if (!menuButton) return;
+        gesture.mode = "pressed";
+        suppressClick = true;
+        haptic(12);
+        menuButton.click();
+      }, LONG_PRESS),
+    };
+    item.classList.add("pressing");
+  }, { passive: true });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    const { item } = gesture;
+    if (gesture.mode === "pending") {
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+        gesture.mode = "scroll";
+        clearTimeout(gesture.timer);
+        item.classList.remove("pressing");
+        return;
+      }
+      if (Math.abs(dx) > 8) {
+        gesture.mode = "swipe";
+        clearTimeout(gesture.timer);
+        item.classList.remove("pressing");
+        item.classList.add("swiping");
+        try { item.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+      }
+    }
+    if (gesture.mode !== "swipe") return;
+    // Left only deletes unchecked items; resist the other way.
+    let offset = dx < 0 && !gesture.canDelete ? dx / 6 : dx;
+    // Rubber band past the commit point.
+    const limit = SWIPE_COMMIT * 1.6;
+    if (Math.abs(offset) > limit) offset = Math.sign(offset) * (limit + (Math.abs(offset) - limit) / 4);
+    gesture.dx = offset;
+    item.style.setProperty("--swipe", offset.toFixed(1) + "px");
+    item.classList.toggle("swipe-right", offset > 0);
+    item.classList.toggle("swipe-left", offset < 0);
+    const armed = Math.abs(offset) >= SWIPE_COMMIT && (offset > 0 || gesture.canDelete);
+    if (armed !== gesture.armed) {
+      gesture.armed = armed;
+      item.classList.toggle("armed", armed);
+      if (armed) haptic(10);
+    }
+  }, { passive: true });
+
+  function endGesture(event, cancelled) {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const { item, mode, armed, dx } = gesture;
+    clearTimeout(gesture.timer);
+    item.classList.remove("pressing");
+    gesture = null;
+    if (mode === "pressed") setTimeout(() => { suppressClick = false; }, 400);
+    if (mode !== "swipe") return;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 400);
+    if (cancelled || !armed) {
+      resetSwipe(item, true);
+      return;
+    }
+    if (dx > 0) {
+      resetSwipe(item, true);
+      item.querySelector("button.check").click();
+    } else {
+      item.classList.add("leaving");
+      item.style.setProperty("--swipe", -item.offsetWidth + "px");
+      const del = item.querySelector(".menu button.danger");
+      setTimeout(() => del.click(), 160);
+    }
+  }
+  document.addEventListener("pointerup", (event) => endGesture(event, false));
+  document.addEventListener("pointercancel", (event) => endGesture(event, true));
+
+  // Swallow the click that ends a swipe or a long press, so the item is not
+  // also toggled. Clicks sent from code (event.isTrusted is false) pass.
+  document.addEventListener("click", (event) => {
+    if (!suppressClick || !event.isTrusted) return;
+    if (!event.target.closest || !event.target.closest("li.item")) return;
+    suppressClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
+  // A long press must not also open the browser's own context menu.
+  document.addEventListener("contextmenu", (event) => {
+    if (event.target.closest && event.target.closest("li.item .check")) event.preventDefault();
+  });
+
+  // A failed delete puts the swiped row back.
+  document.addEventListener("htmx:afterRequest", (event) => {
+    if (event.detail.successful) return;
+    const elt = event.detail.elt;
+    const item = elt && elt.closest && elt.closest("li.item.leaving");
+    if (item) {
+      item.classList.remove("leaving");
+      resetSwipe(item, true);
+    }
+  });
 
   function pageReady() {
     connectEvents();

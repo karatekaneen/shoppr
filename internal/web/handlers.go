@@ -308,7 +308,7 @@ func (s *Server) deleteItem(w http.ResponseWriter, r *http.Request, u store.User
 	if err := s.store.DeleteItem(r.Context(), l.HouseholdID, l.ID, it.ID); err != nil {
 		return err
 	}
-	return s.renderItems(w, r, u, l, nil)
+	return s.renderItems(w, r, u, l, views.Toast(views.UndoDelete(l.ID, it)))
 }
 
 func (s *Server) startTrip(w http.ResponseWriter, r *http.Request, u store.User) error {

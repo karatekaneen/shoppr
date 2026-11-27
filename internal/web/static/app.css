@@ -33,6 +33,9 @@
   --shadow-lg: 0 12px 32px -8px rgb(16 16 24 / 0.18), 0 2px 6px rgb(16 16 24 / 0.06);
   --radius: 10px;
   --radius-sm: 7px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
 }
@@ -67,7 +70,9 @@
 
 * { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+button, a, .chip, summary { touch-action: manipulation; }
 
 body {
   margin: 0;
@@ -146,10 +151,11 @@ main {
   color: var(--text-3);
   white-space: nowrap;
 }
+.tabs a { transition: color 0.12s; }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current="page"] { color: var(--text); }
-.tabs a[aria-current="page"]::after {
-  content: "";
+.tab-indicator {
+  view-transition-name: tab-indicator;
   position: absolute;
   left: 10px;
   right: 10px;
@@ -177,8 +183,9 @@ main {
   white-space: nowrap;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: background-color 0.12s, border-color 0.12s;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s, transform 0.12s var(--ease-out);
 }
+.btn:active:not(:disabled) { transform: scale(0.97); transition-duration: 0.05s; }
 .btn:hover { background: var(--surface-hover); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
@@ -236,7 +243,11 @@ main {
   min-height: 48px;
   padding: 8px 14px;
 }
+a.row { transition: background-color 0.12s; }
 a.row:hover { background: var(--surface-hover); }
+a.row:active { background: var(--surface-sunken); }
+a.row .row-end > svg:last-child { transition: transform 0.18s var(--ease-out); }
+a.row:hover .row-end > svg:last-child { transform: translateX(2px); }
 .rows > li:first-child > .row { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
 .rows > li:last-child > .row { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
 .row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -261,8 +272,11 @@ a.row:hover { background: var(--surface-hover); }
 }
 .badge.live { color: var(--success); border-color: color-mix(in srgb, var(--success) 35%, transparent); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.live .dot { animation: pulse 2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: 0.35; } }
+.live .dot { animation: ping 2.4s var(--ease-out) infinite; }
+@keyframes ping {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 0%, transparent); }
+}
 
 .avatar {
   width: 20px;
@@ -364,7 +378,10 @@ a.row:hover { background: var(--surface-hover); }
   font-weight: 500;
   cursor: pointer;
   color: var(--text);
+  view-transition-class: vt-item;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s, transform 0.12s var(--ease-out);
 }
+.chip:active:not(:disabled) { transform: scale(0.95); transition-duration: 0.05s; }
 .chip:hover { background: var(--surface-hover); }
 .chip svg { color: var(--text-3); }
 .chip.on-list { border-color: transparent; background: var(--accent-soft); color: var(--accent-ink); cursor: default; }
@@ -389,6 +406,7 @@ a.row:hover { background: var(--surface-hover); }
 .rows > li:first-child > .item .check { border-top-left-radius: var(--radius); }
 .rows > li:last-child > .item .check { border-bottom-left-radius: var(--radius); }
 .item .check:hover { background: var(--surface-hover); }
+.item .check:active { background: var(--surface-sunken); }
 .item .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .status-icon {
   width: 18px;
@@ -399,8 +417,12 @@ a.row:hover { background: var(--surface-hover); }
   place-items: center;
   color: transparent;
   flex: none;
-  transition: background-color 0.15s, border-color 0.15s;
+  transition: background-color 0.18s var(--ease-out), border-color 0.18s var(--ease-out), transform 0.18s var(--ease-out);
 }
+.status-icon svg { transform: scale(0.4); opacity: 0; transition: transform 0.28s var(--ease-spring), opacity 0.12s; }
+.item.checked .status-icon svg { transform: none; opacity: 1; }
+.item .check:active .status-icon { transform: scale(0.88); }
+.item .name { transition: color 0.18s; }
 .item.checked .status-icon { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .item.checked .name { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--text-3); }
 .item.checked .qty, .item.checked .avatar { opacity: 0.5; }
@@ -712,3 +734,129 @@ select.input {
 .connection[hidden] { display: none; }
 .item.pending .status-icon { border-style: dashed; }
 .item.pending .name::after { content: " · väntar"; color: var(--text-3); font-size: 0.75rem; text-decoration: none; display: inline-block; margin-left: 4px; }
+
+/* Trip progress */
+
+.trip-progress { display: flex; align-items: center; gap: 10px; padding: 0 2px; font-size: 0.8125rem; }
+.progress { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
+.progress-fill { view-transition-name: trip-progress; display: block; height: 100%; min-width: 4px; border-radius: 2px; background: var(--accent); }
+.progress-fill.complete { background: var(--success); }
+
+.all-done { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); }
+.done-mark {
+  width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+  animation: pop 0.45s var(--ease-spring) both;
+}
+
+/* Keyboard hint in the add field, only where there is a keyboard */
+
+.kbd-hint {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  display: none; min-width: 20px; height: 20px; padding: 0 5px;
+  border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px;
+  font: 500 0.6875rem/17px var(--font); text-align: center; color: var(--text-3);
+  background: var(--surface-sunken); pointer-events: none;
+  transition: opacity 0.12s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kbd-hint { display: block; }
+  .picker .input { padding-right: 36px; }
+}
+.picker .input:focus ~ .kbd-hint, .picker .input:not(:placeholder-shown) ~ .kbd-hint { opacity: 0; }
+
+/* Loading bar */
+
+.loading-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 40; height: 2px;
+  background: var(--accent); transform-origin: left; transform: scaleX(0); opacity: 0;
+  pointer-events: none; view-transition-name: loading-bar;
+}
+.is-loading .loading-bar { opacity: 1; transform: scaleX(0.85); transition: transform 6s cubic-bezier(0.1, 0.7, 0.1, 1), opacity 0.1s; }
+.loading-done .loading-bar { opacity: 0; transform: scaleX(1); transition: transform 0.2s var(--ease-out), opacity 0.3s 0.15s; }
+
+/* Swipe gestures on items (static/app.js) */
+
+li.item { position: relative; touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; view-transition-class: vt-item; }
+.item > .check, .item > .item-menu { position: relative; }
+.item:is(.swiping, .settling, .leaving, .pressing) > :is(.check, .item-menu) {
+  z-index: 1;
+  transform: translateX(var(--swipe, 0px)) scale(var(--press, 1));
+}
+.item-menu[data-menu-open="true"] { z-index: 13; }
+.item.swiping, .item.settling, .item.leaving { overflow: hidden; }
+.rows > li.item:first-child { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+.rows > li.item:last-child { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+.item.swiping > .check, .item.swiping > .item-menu,
+.item.settling > .check, .item.settling > .item-menu,
+.item.leaving > .check, .item.leaving > .item-menu { background: var(--surface); }
+.item.settling > .check, .item.settling > .item-menu { transition: transform 0.26s var(--ease-out); }
+.item.leaving > .check, .item.leaving > .item-menu { transition: transform 0.18s var(--ease-in-out); }
+.item.pressing > .check { --press: 0.985; transition: transform 0.45s var(--ease-out), background-color 0.2s; background: var(--surface-hover); }
+.swipe-bg {
+  position: absolute; inset: 0; z-index: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px; color: var(--text-3); background: var(--surface-sunken);
+  opacity: 0; pointer-events: none; transition: background-color 0.15s, color 0.15s;
+}
+.item.swiping .swipe-bg, .item.settling .swipe-bg, .item.leaving .swipe-bg { opacity: 1; }
+.swipe-bg > span { display: grid; place-items: center; opacity: 0; transform: scale(0.7); transition: transform 0.25s var(--ease-spring), opacity 0.15s; }
+.item.swipe-right .swipe-check, .item.swipe-left .swipe-delete { opacity: 1; transform: none; }
+.item.armed .swipe-check, .item.armed .swipe-delete, .item.leaving .swipe-delete { transform: scale(1.18); }
+.item.swipe-right.armed .swipe-bg { background: var(--accent); color: var(--accent-text); }
+.item.swipe-left.armed .swipe-bg, .item.leaving .swipe-bg { background: var(--danger); color: #fff; }
+.item.swipe-left .swipe-bg { justify-content: flex-end; }
+
+/* Enter animations for things that appear */
+
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.97); } }
+@keyframes slide-down { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px) scale(0.96); } }
+@keyframes pop { 0% { transform: scale(0.4); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes grow-y { from { transform: scaleY(0); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+
+.menu { transform-origin: top right; animation: pop-in 0.16s var(--ease-out); }
+.suggestions { transform-origin: top center; animation: pop-in 0.16s var(--ease-out); }
+.stop-panel { animation: slide-down 0.22s var(--ease-out); }
+.toast { animation: toast-in 0.32s var(--ease-out); }
+.connection { animation: toast-in 0.3s var(--ease-out); }
+details[open] > :not(summary) { animation: slide-down 0.22s var(--ease-out); }
+
+/* Charts draw in when the statistics page opens. */
+.col .bar { transform-origin: bottom; animation: grow-y 0.6s var(--ease-out) both; animation-delay: calc(sibling-index() * 18ms); }
+.ranking .fill { transform-origin: left; animation: grow-x 0.7s var(--ease-out) both; animation-delay: calc(sibling-index() * 30ms); }
+.kpi .value, .fact .value { animation: fade-in 0.4s var(--ease-out) both; }
+
+/* View transitions (htmx swaps, see static/app.js) */
+
+html::view-transition { pointer-events: none; } /* taps during a transition reach the page */
+.appbar { view-transition-name: appbar; }
+.page-head { view-transition-name: page-head; }
+.toast { view-transition-name: toast; }
+
+::view-transition-group(*) { animation-duration: 0.28s; animation-timing-function: var(--ease-out); }
+::view-transition-old(root) { animation: 0.12s ease-out both vt-out; }
+::view-transition-new(root) { animation: 0.18s ease-out both fade-in; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes vt-enter { from { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+@keyframes vt-exit { to { opacity: 0; transform: scale(0.96); } }
+
+/* Whole pages slide up softly; the header and tabs stay put. */
+html.vt-page::view-transition-new(root) { animation: 0.26s var(--ease-out) both vt-in; }
+html.vt-page::view-transition-old(root) { animation: 0.1s ease-out both vt-out; }
+
+/* Items that arrive or leave. */
+::view-transition-new(.vt-item):only-child { animation: 0.3s var(--ease-out) both vt-enter; }
+::view-transition-old(.vt-item):only-child { animation: 0.18s ease-in both vt-exit; }
+::view-transition-group(loading-bar) { animation: none; }
+::view-transition-old(loading-bar) { display: none; }
+::view-transition-new(loading-bar) { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

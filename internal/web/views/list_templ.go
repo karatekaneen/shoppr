@@ -139,7 +139,7 @@ func tripBar(list store.List, trip store.Trip) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\"><button class=\"btn\" @click.prevent=\"stopping = !stopping\" :aria-expanded=\"stopping\">Avsluta</button></form></div><form class=\"stop-panel\" method=\"post\" action=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\"><button class=\"btn\" @click.prevent=\"stopping = !stopping; if (stopping) $nextTick(() => $refs.cost.focus())\" :aria-expanded=\"stopping\">Avsluta</button></form></div><form class=\"stop-panel\" method=\"post\" action=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -152,7 +152,7 @@ func tripBar(list store.List, trip store.Trip) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "\" x-show=\"stopping\" x-cloak><label for=\"trip-cost\">Vad kostade det? <span class=\"faint\">Valfritt</span></label><div class=\"money-input\"><input class=\"input num\" id=\"trip-cost\" name=\"cost\" inputmode=\"decimal\" autocomplete=\"off\" placeholder=\"0\" x-ref=\"cost\"> <span>kr</span></div><div class=\"field-row\"><button type=\"button\" class=\"btn ghost\" @click=\"stopping = false\">Avbryt</button> <button class=\"btn primary\" style=\"flex: 1\">Avsluta handling</button></div></form></section>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "\" x-show=\"stopping\" x-cloak @keydown.escape=\"stopping = false\"><label for=\"trip-cost\">Vad kostade det? <span class=\"faint\">Valfritt</span></label><div class=\"money-input\"><input class=\"input num\" id=\"trip-cost\" name=\"cost\" inputmode=\"decimal\" autocomplete=\"off\" placeholder=\"0\" x-ref=\"cost\"> <span>kr</span></div><div class=\"field-row\"><button type=\"button\" class=\"btn ghost\" @click=\"stopping = false\">Avbryt</button> <button class=\"btn primary\" style=\"flex: 1\">Avsluta handling</button></div></form></section>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -260,7 +260,7 @@ func addItemForm(list store.List, knownNames []string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<input class=\"input\" name=\"name\" placeholder=\"Lägg till vara…\" required maxlength=\"100\" autocomplete=\"off\" autocapitalize=\"sentences\" enterkeyhint=\"done\" aria-label=\"Vara\" role=\"combobox\" aria-autocomplete=\"list\" aria-controls=\"item-suggestions\" :aria-expanded=\"showList\" :aria-activedescendant=\"showList && active >= 0 ? 'suggestion-' + active : null\" x-model=\"query\" @input=\"typed()\" @focus=\"open = true\" @blur=\"open = false\" @keydown.down.prevent=\"move(1)\" @keydown.up.prevent=\"move(-1)\" @keydown.enter=\"enter($event)\" @keydown.escape=\"open = false\"><ul id=\"item-suggestions\" class=\"suggestions\" role=\"listbox\" aria-label=\"Tidigare varor\" x-show=\"showList\" x-cloak><template x-for=\"(result, i) in results\" :key=\"result.item\"><li role=\"option\" :id=\"'suggestion-' + i\" :aria-selected=\"i === active\" :class=\"{ active: i === active }\" @mousedown.prevent @click=\"choose(i)\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<input class=\"input\" name=\"name\" placeholder=\"Lägg till vara…\" required maxlength=\"100\" autocomplete=\"off\" autocapitalize=\"sentences\" enterkeyhint=\"done\" aria-label=\"Vara\" role=\"combobox\" aria-autocomplete=\"list\" aria-controls=\"item-suggestions\" :aria-expanded=\"showList\" :aria-activedescendant=\"showList && active >= 0 ? 'suggestion-' + active : null\" x-model=\"query\" @input=\"typed()\" @focus=\"open = true\" @blur=\"open = false\" @keydown.down.prevent=\"move(1)\" @keydown.up.prevent=\"move(-1)\" @keydown.enter=\"enter($event)\" @keydown.escape=\"open ? open = false : $el.blur()\"> <kbd class=\"kbd-hint\" aria-hidden=\"true\" title=\"Tryck / för att lägga till\">/</kbd><ul id=\"item-suggestions\" class=\"suggestions\" role=\"listbox\" aria-label=\"Tidigare varor\" x-show=\"showList\" x-cloak><template x-for=\"(result, i) in results\" :key=\"result.item\"><li role=\"option\" :id=\"'suggestion-' + i\" :aria-selected=\"i === active\" :class=\"{ active: i === active }\" @mousedown.prevent @click=\"choose(i)\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -56,12 +56,12 @@ are in English.
   </tr>
   <tr>
     <th>Dark mode</th>
-    <th></th>
+    <th>Swipe to check off</th>
     <th></th>
   </tr>
   <tr>
     <td width="33%"><img src="docs/screenshots/13-dark-mode.png" alt="The list in dark mode"></td>
-    <td width="33%"></td>
+    <td width="33%"><img src="docs/screenshots/14-swipe.png" alt="An item swiped to the right, about to be checked off"></td>
     <td width="33%"></td>
   </tr>
 </table>
@@ -103,9 +103,18 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
 - **Fuzzy finding** of previously added items, done in the browser: `hmj`
   finds *Havremjölk*.
 - **Shopping trips.** *Starta handling* starts a trip and keeps the screen on.
-  Checked items move to *I korgen* with an undo button. *Avsluta* finishes the
+  Checked items glide to *I korgen* with an undo button, and a bar shows how
+  much of the list is in the basket. *Avsluta* finishes the
   trip, optionally with what it cost, and carries unchecked items over to the
   next trip.
+- **Made for the phone.** Swipe an item right to check it off (or back), left
+  to delete it (with undo), and press and hold to open its menu. Taps answer
+  at once, before the server does, with a light vibration where the phone
+  supports it. On a computer, `/` jumps to the add field.
+- **Calm motion.** Items glide to their new place when the list changes,
+  pages fade softly into each other, menus and toasts ease in and charts draw
+  themselves. Everything is short, and turned off when the system asks for
+  reduced motion.
 - **Live sync** with server-sent events: a change on one phone shows up on the
   other at once, including a trip starting or stopping. A 30 second poll is
   the fallback.
@@ -294,7 +303,8 @@ bars with `style` attributes.
 - **templ** components in `internal/web/views`. Pages that belong to a list
   share `listShell` (title and tabs). Handlers render either a full page or an
   HTML fragment for htmx: adding or checking an item returns the `Items`
-  fragment plus an out-of-band `Toast` (undo after a check-off, a link after a move).
+  fragment plus an out-of-band `Toast` (undo after a check-off or a delete, a
+  link after a move). Undoing a delete posts the item to the normal add route.
 - **htmx 2** boosts navigation and swaps `#items`, which refreshes itself on a
   `refresh` event and every 30 seconds. When the trip has started, stopped or
   been replaced since the page was rendered, the server answers the refresh
@@ -321,6 +331,19 @@ bars with `style` attributes.
   small dynamic programme: every query letter must appear in order, word starts
   and consecutive letters score higher, case and diacritics are ignored, and
   ties go to the most used item.
+- **Motion:** htmx swaps run as
+  [view transitions](https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API).
+  Items, staples, the tab underline and the trip progress carry a
+  `view-transition-name` (`transitionName` in `views/views.go`), so the
+  browser animates them to their new places; whole-page swaps get a soft
+  fade. Taps pass through a running transition. Checking an item is
+  optimistic: `app.js` toggles it on tap and reverts if the request fails.
+  Browsers without view transitions simply swap. With reduced motion, there
+  are no transitions or animations.
+- **Gestures** (`app.js`) use pointer events on items, for touch and pen only:
+  a horizontal drag reveals the action and commits past 72 px; vertical drags
+  scroll as usual (`touch-action: pan-y`); a 450 ms hold opens the menu. The
+  click that ends a gesture is swallowed so the item is not also toggled.
 - **Styling** is plain CSS with design tokens and a dark mode, Inter as the
   font (bundled, SIL Open Font License) and inline SVG icons.
 - **PWA:** `/manifest.webmanifest` and `/sw.js`, which pre-caches the static

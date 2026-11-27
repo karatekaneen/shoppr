@@ -54,6 +54,21 @@ templ Items(v ItemsView) {
 			}
 		}
 		{{ remaining, done := splitItems(v.Items) }}
+		if v.Trip.Status == store.TripActive && len(v.Items) > 0 {
+			<div class="trip-progress">
+				<div
+					class="progress"
+					role="progressbar"
+					aria-label="I korgen"
+					aria-valuemin="0"
+					aria-valuemax={ strconv.Itoa(len(v.Items)) }
+					aria-valuenow={ strconv.Itoa(len(done)) }
+				>
+					<span class={ "progress-fill", templ.KV("complete", len(remaining) == 0) } style={ progressStyle(len(done), len(v.Items)) }></span>
+				</div>
+				<span class="faint num">{ strconv.Itoa(len(done)) } av { strconv.Itoa(len(v.Items)) }</span>
+			</div>
+		}
 		<section class="stack">
 			<div class="group-label">
 				<span>Att handla</span>
@@ -72,13 +87,18 @@ templ Items(v ItemsView) {
 					@item(v.List, it, v.MoveTargets)
 				}
 				if len(remaining) == 0 {
-					<li class="empty-row">
-						if len(done) > 0 {
-							Allt är avbockat.
-						} else {
+					if len(done) > 0 {
+						<li class="empty-row all-done">
+							<span class="done-mark" aria-hidden="true">
+								@icon("check", 14)
+							</span>
+							Allt är avbockat. Snyggt jobbat!
+						</li>
+					} else {
+						<li class="empty-row">
 							Listan är tom. Lägg till något ovanför.
-						}
-					</li>
+						</li>
+					}
 				}
 			</ul>
 		</section>
@@ -101,6 +121,7 @@ templ Items(v ItemsView) {
 templ stapleChip(list store.List, st store.Staple, onList, due bool) {
 	<button
 		class={ "chip", templ.KV("on-list", onList), templ.KV("due", due) }
+		style={ transitionName("staple", st.ID) }
 		hx-post={ ListURL(list.ID, "staples", st.ID, "add") }
 		hx-target="#items"
 		hx-swap="outerHTML"
@@ -117,7 +138,22 @@ templ stapleChip(list store.List, st store.Staple, onList, due bool) {
 }
 
 templ item(list store.List, it store.Item, moveTargets []store.List) {
-	<li class={ "item", templ.KV("checked", it.Checked) }>
+	<li class={ "item", templ.KV("checked", it.Checked) } style={ transitionName("item", it.ID) }>
+		// Revealed behind the row while it is swiped, see static/app.js.
+		<span class="swipe-bg" aria-hidden="true">
+			<span class="swipe-check">
+				if it.Checked {
+					@icon("undo", 18)
+				} else {
+					@icon("check", 18)
+				}
+			</span>
+			if !it.Checked {
+				<span class="swipe-delete">
+					@icon("trash", 18)
+				</span>
+			}
+		</span>
 		<button
 			class="check"
 			hx-post={ checkURL(list.ID, it) }
@@ -149,7 +185,7 @@ templ itemMenu(list store.List, it store.Item, moveTargets []store.List) {
 		<button class="menu-button" @click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label={ "Mer för " + it.Name } title="Mer">
 			@icon("more", 16)
 		</button>
-		<div class="menu" role="menu" x-show="open" x-cloak x-transition.opacity.duration.100ms>
+		<div class="menu" role="menu" x-show="open" x-cloak x-transition:leave.opacity.duration.100ms>
 			if len(moveTargets) > 0 {
 				<div class="menu-label">Flytta till</div>
 				for _, target := range moveTargets {
@@ -186,7 +222,7 @@ templ itemMenu(list store.List, it store.Item, moveTargets []store.List) {
 templ Toast(message templ.Component) {
 	<div id="undo" hx-swap-oob="true">
 		if message != nil {
-			<div class="toast" role="status" x-data="{ show: true }" x-init="setTimeout(() => show = false, 6000)" x-show="show" x-transition.opacity>
+			<div class="toast" role="status" x-data="{ show: true }" x-init="setTimeout(() => show = false, 6000)" x-show="show" x-transition:leave.opacity.duration.200ms>
 				@message
 			</div>
 		}
@@ -213,4 +249,24 @@ templ UndoCheck(listID int64, it store.Item) {
 templ Moved(it store.Item, target store.List) {
 	<span><strong>{ it.Name }</strong> flyttad till { target.Name }</span>
 	<a class="btn" href={ templ.URL(ListURL(target.ID)) }>Visa</a>
+}
+
+// UndoDelete is the toast after deleting an item. Undoing adds the item again
+// through the normal add form, so it needs no route of its own.
+templ UndoDelete(listID int64, it store.Item) {
+	<span><strong>{ it.Name }</strong> borttagen</span>
+	<form
+		hx-post={ ListURL(listID, "items") }
+		hx-target="#items"
+		hx-swap="outerHTML"
+		hx-sync="#items:replace"
+		@submit="show = false"
+	>
+		<input type="hidden" name="name" value={ it.Name }/>
+		<input type="hidden" name="quantity" value={ it.Quantity }/>
+		<button class="btn">
+			@icon("undo", 14)
+			Ångra
+		</button>
+	</form>
 }

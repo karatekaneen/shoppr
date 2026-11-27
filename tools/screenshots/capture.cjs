@@ -24,8 +24,13 @@ const ERIK = "demo-erik";
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 2,
+      // A touch screen, like the phones the app is made for.
+      isMobile: true,
+      hasTouch: true,
       locale: "sv-SE",
       timezoneId: "Europe/Stockholm",
+      // Animations off, so that every picture shows a settled page.
+      reducedMotion: "reduce",
       ...options,
     });
     await context.addCookies([{ name: "shoppr_session", value: token, url: base }]);
@@ -71,6 +76,23 @@ const ERIK = "demo-erik";
   });
   await shot(anna, "04-move-item");
   await anna.keyboard.press("Escape");
+
+  // A swipe to the right, held just past the point where it checks the item
+  // off. The gesture is staged with the classes static/app.js sets, so that
+  // nothing is actually checked.
+  await anna.evaluate(() => {
+    document.activeElement.blur();
+    const item = [...document.querySelectorAll("li.item")].find((li) => li.textContent.includes("Bananer"));
+    item.classList.add("swiping", "swipe-right", "armed");
+    item.style.setProperty("--swipe", "104px");
+    window.scrollTo(0, item.getBoundingClientRect().top + window.scrollY - 360);
+  });
+  await shot(anna, "14-swipe");
+  await anna.evaluate(() => {
+    const item = document.querySelector("li.item.swiping");
+    item.classList.remove("swiping", "swipe-right", "armed");
+    item.style.removeProperty("--swipe");
+  });
 
   const erik = await phone(ERIK);
   await erik.goto(base + "/lists/1");
