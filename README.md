@@ -10,7 +10,11 @@ and SQLite. Installable as a PWA.
 - Staples (things that should always be at home) are shown as a quick
   checklist while writing the list; tap the ones that are running low.
 - Items have a name, an optional quantity and remember who added them.
-  Autocompletion suggests items added before.
+- Fuzzy finding of previously added items, done in the browser: the list page
+  embeds all known item names as JSON, so typing `hmj` suggests *Havremjölk*.
+  Matching ignores case and diacritics, prefers word starts and consecutive
+  letters, and breaks ties by how often an item is used. Pick a suggestion
+  with the arrow keys and Enter, or by tapping it.
 - **Starta handling / Stoppa handling** starts and stops a shopping trip.
   Items not checked off are moved to the next trip when a trip is stopped.
 - Checked items are struck through and stay on the list, with an undo button.
@@ -38,6 +42,7 @@ Run the tests with:
 
 ```sh
 go test ./...
+node --test "internal/web/jstest/*.test.mjs"   # fuzzy matcher, no npm packages needed
 ```
 
 ## Configuration

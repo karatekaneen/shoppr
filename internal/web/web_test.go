@@ -221,7 +221,7 @@ func TestShoppingFlow(t *testing.T) {
 	resp = app.get("/lists/1")
 	is.True(strings.Contains(resp.body, `<span class="name">Kaffe</span>`))
 	is.True(!strings.Contains(resp.body, `<span class="name">Mjölk</span>`))
-	is.True(strings.Contains(resp.body, `<option value="Mjölk">`)) // autocomplete
+	is.True(strings.Contains(resp.body, `"Mjölk"`)) // names for fuzzy finding
 
 	resp = app.get("/lists/1/history")
 	is.Equal(resp.status, http.StatusOK)

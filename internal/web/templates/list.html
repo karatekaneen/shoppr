@@ -24,15 +24,31 @@
 
 <form class="add-item" method="post" action="/lists/{{.List.ID}}/items"
       hx-post="/lists/{{.List.ID}}/items" hx-target="#items" hx-swap="outerHTML" hx-sync="#items:replace"
-      hx-on::after-request="if (event.detail.successful) { this.reset(); this.elements.name.focus() }">
-  <input name="name" list="known-items" placeholder="Vara" required maxlength="100"
-         autocomplete="off" autocapitalize="sentences" aria-label="Vara">
+      x-data="itemPicker"
+      @htmx:after-request="if ($event.detail.successful && $event.target === $el) added()">
+  <div class="picker">
+    <input name="name" placeholder="Vara" required maxlength="100"
+           autocomplete="off" autocapitalize="sentences" aria-label="Vara"
+           role="combobox" aria-autocomplete="list" aria-controls="item-suggestions"
+           :aria-expanded="showList"
+           :aria-activedescendant="showList && active >= 0 ? 'suggestion-' + active : null"
+           x-model="query"
+           @input="typed()" @focus="open = true" @blur="open = false"
+           @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
+           @keydown.enter="enter($event)" @keydown.escape="open = false">
+    <ul id="item-suggestions" class="suggestions" role="listbox" aria-label="Tidigare varor"
+        x-show="showList" x-cloak>
+      <template x-for="(result, i) in results" :key="result.item">
+        <li role="option" :id="'suggestion-' + i" :aria-selected="i === active"
+            :class="{ active: i === active }"
+            @mousedown.prevent @click="choose(i)"><template x-for="segment in segments(result)"><span :class="{ hit: segment.hit }" x-text="segment.text"></span></template></li>
+      </template>
+    </ul>
+  </div>
   <input name="quantity" class="qty" placeholder="Antal" maxlength="30" autocomplete="off" aria-label="Antal">
   <button class="btn primary" aria-label="Lägg till">+</button>
 </form>
-<datalist id="known-items">
-  {{range .KnownNames}}<option value="{{.}}"></option>{{end}}
-</datalist>
+<script type="application/json" id="known-items">{{.KnownNames}}</script>
 
 {{template "items" .Items}}
 <div id="undo"></div>

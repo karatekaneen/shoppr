@@ -161,7 +161,34 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 .trip-bar form { margin: 0; }
 
 .add-item { display: flex; gap: 8px; margin-bottom: 12px; }
-.add-item input[name="name"] { flex: 1; }
+.add-item .picker { flex: 1; position: relative; min-width: 0; }
+.add-item .picker input { width: 100%; }
+
+.suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 15;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.15);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.suggestions li {
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.suggestions li.active,
+.suggestions li:hover { background: var(--accent-soft); }
+.suggestions .hit { font-weight: 700; color: var(--accent); }
 .add-item .qty { width: 5.5em; flex: none; }
 .add-item .btn { width: 48px; padding: 0; font-size: 1.4rem; }
 
