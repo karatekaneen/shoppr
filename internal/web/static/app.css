@@ -285,6 +285,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid 
 .stats th, .stats td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border); }
 .stats th { color: var(--muted); font-weight: 600; }
 .stats td:nth-child(2) { text-align: right; }
+.stats td:nth-child(n + 2) { white-space: nowrap; }
 .stats th:nth-child(2) { text-align: right; }
 
 [x-cloak] { display: none !important; }

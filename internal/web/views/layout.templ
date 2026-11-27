@@ -16,6 +16,9 @@ templ layout(page Page) {
 			<link rel="manifest" href="/manifest.webmanifest"/>
 			<meta name="theme-color" content="#2f7d4f"/>
 			<meta name="apple-mobile-web-app-capable" content="yes"/>
+			// htmx must not "settle" class and style attributes: they are owned by
+			// Alpine (x-show, :class) and would be reset after boosted navigation.
+			<meta name="htmx-config" content={ `{"attributesToSettle":[]}` }/>
 			<link rel="icon" type="image/png" href="/static/icon-192.png"/>
 			<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"/>
 			<link rel="stylesheet" href={ asset(page, "app.css") }/>

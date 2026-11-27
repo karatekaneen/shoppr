@@ -61,5 +61,6 @@ func TestListPageEmbedsKnownNames(t *testing.T) {
 
 	is.True(strings.Contains(html, `<script id="known-items" type="application/json">`))
 	is.True(strings.Contains(html, `"Mjölk"`))
+	is.True(strings.Contains(html, `name="htmx-config" content="{&#34;attributesToSettle&#34;:[]}"`)) // htmx must not reset x-show
 	is.Equal(strings.Count(html, "</script>"), 5) // four asset scripts and the JSON, none from the data
 }
