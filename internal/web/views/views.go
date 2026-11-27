@@ -75,6 +75,36 @@ type ItemsView struct {
 	Staples []store.Staple
 	// OnList holds the ids of staples that are already on the trip, unchecked.
 	OnList map[int64]bool
+	// Due holds the ids of staples that are probably running low.
+	Due map[int64]bool
+	// StoreOrder reports whether the items are sorted by the learned store order.
+	StoreOrder bool
+	// MoveTargets are the other lists in the household items can move to.
+	MoveTargets []store.List
+}
+
+// staplesByDue splits the staples that are not on the list yet into those
+// that are probably running low and the rest. Staples already on the list are
+// kept with the rest so that their state stays visible.
+func staplesByDue(v ItemsView) (due, rest []store.Staple) {
+	for _, st := range v.Staples {
+		if v.Due[st.ID] && !v.OnList[st.ID] {
+			due = append(due, st)
+		} else {
+			rest = append(rest, st)
+		}
+	}
+	return due, rest
+}
+
+// checkURL is where clicking an item posts: checking and unchecking are
+// separate, idempotent requests so that they can be replayed after being
+// offline.
+func checkURL(listID int64, it store.Item) string {
+	if it.Checked {
+		return ListURL(listID, "items", it.ID, "uncheck")
+	}
+	return ListURL(listID, "items", it.ID, "check")
 }
 
 // UndoView is the data of the undo toast shown after checking off an item.

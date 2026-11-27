@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/karatekaneen/shoppr/internal/store"
@@ -41,8 +42,9 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		switch {
 		case rec.status >= 500:
 			level = slog.LevelError
-		case r.URL.Path == "/healthz" || r.Header.Get("HX-Trigger") == "items" && r.Method == http.MethodGet:
-			// Polling and health checks would drown out everything else.
+		case r.URL.Path == "/healthz" || strings.HasSuffix(r.URL.Path, "/events") ||
+			r.Header.Get("HX-Trigger") == "items" && r.Method == http.MethodGet:
+			// Refreshes, event streams and health checks would drown out everything else.
 			level = slog.LevelDebug
 		}
 		s.log.Log(r.Context(), level, "http request",

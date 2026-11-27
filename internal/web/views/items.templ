@@ -13,31 +13,63 @@ templ Items(v ItemsView) {
 		id="items"
 		class="stack-lg"
 		hx-get={ fmt.Sprintf("%s?trip=%d&status=%s", ListURL(v.List.ID, "items"), v.Trip.ID, v.Trip.Status) }
-		hx-trigger="every 10s"
+		// "refresh" comes from the event stream (static/app.js); the poll is a
+		// fallback for when the stream is down.
+		hx-trigger="refresh, every 30s"
 		hx-swap="outerHTML"
+		// A refresh that arrives while one is running must not be dropped, or
+		// the second of two quick changes would be missed.
+		hx-sync="this:queue last"
+		data-events={ ListURL(v.List.ID, "events") }
 	>
 		if v.Trip.Status == store.TripPlanned && len(v.Staples) > 0 {
-			<section class="stack" aria-label="Standardvaror">
-				<div class="group-label">
-					<span>Standardvaror</span>
-					<span class="faint">Tryck på det som börjar ta slut</span>
-				</div>
-				<div class="chips">
-					for _, st := range v.Staples {
-						@stapleChip(v.List, st, v.OnList[st.ID])
-					}
-				</div>
-			</section>
+			{{ due, rest := staplesByDue(v) }}
+			if len(due) > 0 {
+				<section class="stack" aria-label="Snart slut">
+					<div class="group-label">
+						<span class="due-label"><span class="dot"></span>Snart slut?</span>
+						<span class="faint">Brukar ta slut ungefär nu</span>
+					</div>
+					<div class="chips">
+						for _, st := range due {
+							@stapleChip(v.List, st, false, true)
+						}
+					</div>
+				</section>
+			}
+			if len(rest) > 0 {
+				<section class="stack" aria-label="Standardvaror">
+					<div class="group-label">
+						<span>Standardvaror</span>
+						if len(due) == 0 {
+							<span class="faint">Tryck på det som börjar ta slut</span>
+						}
+					</div>
+					<div class="chips">
+						for _, st := range rest {
+							@stapleChip(v.List, st, v.OnList[st.ID], false)
+						}
+					</div>
+				</section>
+			}
 		}
 		{{ remaining, done := splitItems(v.Items) }}
 		<section class="stack">
 			<div class="group-label">
 				<span>Att handla</span>
-				<span class="faint num">{ strconv.Itoa(len(remaining)) }</span>
+				<span class="faint num">
+					if v.StoreOrder && len(remaining) > 1 {
+						<span class="sorted-hint">
+							@icon("route", 13)
+							I butikens ordning ·
+						</span>
+					}
+					{ strconv.Itoa(len(remaining)) }
+				</span>
 			</div>
 			<ul class="rows card">
 				for _, it := range remaining {
-					@item(v.List, it)
+					@item(v.List, it, v.MoveTargets)
 				}
 				if len(remaining) == 0 {
 					<li class="empty-row">
@@ -58,7 +90,7 @@ templ Items(v ItemsView) {
 				</div>
 				<ul class="rows card">
 					for _, it := range done {
-						@item(v.List, it)
+						@item(v.List, it, nil)
 					}
 				</ul>
 			</section>
@@ -66,9 +98,9 @@ templ Items(v ItemsView) {
 	</div>
 }
 
-templ stapleChip(list store.List, st store.Staple, onList bool) {
+templ stapleChip(list store.List, st store.Staple, onList, due bool) {
 	<button
-		class={ "chip", templ.KV("on-list", onList) }
+		class={ "chip", templ.KV("on-list", onList), templ.KV("due", due) }
 		hx-post={ ListURL(list.ID, "staples", st.ID, "add") }
 		hx-target="#items"
 		hx-swap="outerHTML"
@@ -84,11 +116,11 @@ templ stapleChip(list store.List, st store.Staple, onList bool) {
 	</button>
 }
 
-templ item(list store.List, it store.Item) {
+templ item(list store.List, it store.Item, moveTargets []store.List) {
 	<li class={ "item", templ.KV("checked", it.Checked) }>
 		<button
 			class="check"
-			hx-post={ ListURL(list.ID, "items", it.ID, "toggle") }
+			hx-post={ checkURL(list.ID, it) }
 			hx-target="#items"
 			hx-swap="outerHTML"
 			hx-sync="#items:replace"
@@ -104,39 +136,81 @@ templ item(list store.List, it store.Item) {
 			@avatar(it.AddedByID, it.AddedByName)
 		</button>
 		if !it.Checked {
-			<button
-				class="delete"
-				hx-post={ ListURL(list.ID, "items", it.ID, "delete") }
-				hx-target="#items"
-				hx-swap="outerHTML"
-				hx-sync="#items:replace"
-				aria-label={ "Ta bort " + it.Name }
-				title="Ta bort"
-			>
-				@icon("x", 16)
-			</button>
+			@itemMenu(list, it, moveTargets)
 		}
 	</li>
 }
 
-// Undo is swapped in out of band after an item change. A nil view clears it.
-templ Undo(v *UndoView) {
+// itemMenu holds the actions for an unchecked item: moving it to another list
+// in the household, and deleting it. While it is open, refreshes of the list
+// are held back (static/app.js) so that it does not close under the finger.
+templ itemMenu(list store.List, it store.Item, moveTargets []store.List) {
+	<div class="item-menu" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false" :data-menu-open="open">
+		<button class="menu-button" @click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label={ "Mer för " + it.Name } title="Mer">
+			@icon("more", 16)
+		</button>
+		<div class="menu" role="menu" x-show="open" x-cloak x-transition.opacity.duration.100ms>
+			if len(moveTargets) > 0 {
+				<div class="menu-label">Flytta till</div>
+				for _, target := range moveTargets {
+					<button
+						role="menuitem"
+						hx-post={ ListURL(list.ID, "items", it.ID, "move", target.ID) }
+						hx-target="#items"
+						hx-swap="outerHTML"
+						hx-sync="#items:replace"
+					>
+						@icon("arrow-right", 15)
+						{ target.Name }
+					</button>
+				}
+				<div class="menu-divider"></div>
+			}
+			<button
+				role="menuitem"
+				class="danger"
+				hx-post={ ListURL(list.ID, "items", it.ID, "delete") }
+				hx-target="#items"
+				hx-swap="outerHTML"
+				hx-sync="#items:replace"
+			>
+				@icon("trash", 15)
+				Ta bort
+			</button>
+		</div>
+	</div>
+}
+
+// Toast is swapped in out of band after an item change and replaces the
+// previous toast. A nil message clears it.
+templ Toast(message templ.Component) {
 	<div id="undo" hx-swap-oob="true">
-		if v != nil {
+		if message != nil {
 			<div class="toast" role="status" x-data="{ show: true }" x-init="setTimeout(() => show = false, 6000)" x-show="show" x-transition.opacity>
-				<span><strong>{ v.Item.Name }</strong> avbockad</span>
-				<button
-					class="btn"
-					hx-post={ ListURL(v.ListID, "items", v.Item.ID, "uncheck") }
-					hx-target="#items"
-					hx-swap="outerHTML"
-					hx-sync="#items:replace"
-					@click="show = false"
-				>
-					@icon("undo", 14)
-					Ångra
-				</button>
+				@message
 			</div>
 		}
 	</div>
+}
+
+// UndoCheck is the toast after checking an item off.
+templ UndoCheck(listID int64, it store.Item) {
+	<span><strong>{ it.Name }</strong> avbockad</span>
+	<button
+		class="btn"
+		hx-post={ ListURL(listID, "items", it.ID, "uncheck") }
+		hx-target="#items"
+		hx-swap="outerHTML"
+		hx-sync="#items:replace"
+		@click="show = false"
+	>
+		@icon("undo", 14)
+		Ångra
+	</button>
+}
+
+// Moved is the toast after moving an item to another list.
+templ Moved(it store.Item, target store.List) {
+	<span><strong>{ it.Name }</strong> flyttad till { target.Name }</span>
+	<a class="btn" href={ templ.URL(ListURL(target.ID)) }>Visa</a>
 }

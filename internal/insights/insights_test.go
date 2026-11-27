@@ -74,3 +74,21 @@ func TestSummarizeEmpty(t *testing.T) {
 	is.Equal(s.Fastest, nil)
 	is.Equal(len(s.Weeks), insights.WeeksShown)
 }
+
+func TestDueStaples(t *testing.T) {
+	is := is.New(t)
+	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	staples := []store.Staple{{ID: 1, Name: "Mjölk"}, {ID: 2, Name: "Kaffe"}, {ID: 3, Name: "Salt"}, {ID: 4, Name: "Ägg"}}
+	stats := []store.ItemStat{
+		{Name: "mjölk", Count: 6, AvgInterval: 4 * day, LastBought: now.Add(-4 * day)},  // due
+		{Name: "Kaffe", Count: 3, AvgInterval: 10 * day, LastBought: now.Add(-2 * day)}, // lasts a while yet
+		{Name: "Ägg", Count: 1, LastBought: now.Add(-30 * day)},                         // too little history
+	}
+	due := insights.DueStaples(staples, stats, now)
+	is.Equal(due, map[int64]bool{1: true})
+
+	// A little before the interval has passed is enough.
+	stats[1].LastBought = now.Add(-9 * day)
+	is.True(insights.DueStaples(staples, stats, now)[2])
+}

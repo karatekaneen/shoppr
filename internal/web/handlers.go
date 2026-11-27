@@ -1,11 +1,15 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
+
+	"github.com/a-h/templ"
 
 	"github.com/karatekaneen/shoppr/internal/insights"
 	"github.com/karatekaneen/shoppr/internal/money"
@@ -70,6 +74,25 @@ func (s *Server) loadItemsView(r *http.Request, u store.User, l store.List) (vie
 	if err != nil {
 		return views.ItemsView{}, err
 	}
+	order, err := s.store.LearnStoreOrder(ctx, l.HouseholdID, l.ID)
+	if err != nil {
+		return views.ItemsView{}, err
+	}
+	sorted := sortByStoreOrder(items, order)
+	lists, err := s.store.Lists(ctx, l.HouseholdID)
+	if err != nil {
+		return views.ItemsView{}, err
+	}
+	targets := slices.DeleteFunc(lists, func(other store.List) bool { return other.ID == l.ID })
+
+	var due map[int64]bool
+	if trip.Status == store.TripPlanned && len(staples) > 0 {
+		stats, err := s.store.ItemStats(ctx, l.HouseholdID, l.ID)
+		if err != nil {
+			return views.ItemsView{}, err
+		}
+		due = insights.DueStaples(staples, stats, time.Now())
+	}
 
 	unchecked := map[string]bool{}
 	for _, it := range items {
@@ -83,7 +106,50 @@ func (s *Server) loadItemsView(r *http.Request, u store.User, l store.List) (vie
 			onList[st.ID] = true
 		}
 	}
-	return views.ItemsView{List: l, Trip: trip, Items: items, Staples: staples, OnList: onList}, nil
+	return views.ItemsView{
+		List: l, Trip: trip, Items: items, Staples: staples, OnList: onList,
+		Due: due, StoreOrder: sorted, MoveTargets: targets,
+	}, nil
+}
+
+// sortByStoreOrder sorts unchecked items by the learned store order: known
+// items in the order they are usually picked up, then new items in the order
+// they were added. Checked items keep their place at the end. It reports
+// whether any unchecked item had a known place.
+func sortByStoreOrder(items []store.Item, order store.StoreOrder) bool {
+	var names []string
+	for _, it := range items {
+		if !it.Checked {
+			names = append(names, it.Name)
+		}
+	}
+	rank := order.Rank(names)
+	if len(rank) == 0 {
+		return false
+	}
+	slices.SortStableFunc(items, func(a, b store.Item) int {
+		if a.Checked != b.Checked {
+			if a.Checked {
+				return 1
+			}
+			return -1
+		}
+		if a.Checked {
+			return 0
+		}
+		ra, okA := rank[store.NormalizeName(a.Name)]
+		rb, okB := rank[store.NormalizeName(b.Name)]
+		switch {
+		case okA && okB:
+			return cmp.Compare(ra, rb)
+		case okA:
+			return -1
+		case okB:
+			return 1
+		}
+		return 0
+	})
+	return true
 }
 
 func (s *Server) listView(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -102,9 +168,11 @@ func (s *Server) listView(w http.ResponseWriter, r *http.Request, u store.User) 
 	return s.render(w, r, http.StatusOK, views.ListPage(s.listPage(u, h, l.Name), view, names))
 }
 
-// renderItems responds with the items partial, optionally followed by the
-// out-of-band undo toast.
-func (s *Server) renderItems(w http.ResponseWriter, r *http.Request, u store.User, l store.List, undo *views.UndoView) error {
+// renderItems tells other browsers showing the list that it changed and
+// responds with the items partial, followed by an out-of-band toast. A nil
+// toast clears the previous one.
+func (s *Server) renderItems(w http.ResponseWriter, r *http.Request, u store.User, l store.List, toast templ.Component) error {
+	s.events.publish(l.ID)
 	view, err := s.loadItemsView(r, u, l)
 	if err != nil {
 		return err
@@ -113,8 +181,10 @@ func (s *Server) renderItems(w http.ResponseWriter, r *http.Request, u store.Use
 		redirect(w, r, listURL(l.ID))
 		return nil
 	}
-	// Every item change replaces the previous undo toast (nil clears it).
-	return s.render(w, r, http.StatusOK, views.Items(view), views.Undo(undo))
+	if toast == nil {
+		toast = views.Toast(nil)
+	}
+	return s.render(w, r, http.StatusOK, views.Items(view), toast)
 }
 
 func isConflict(err error) bool { return errors.Is(err, store.ErrConflict) }
@@ -184,20 +254,39 @@ func (s *Server) itemFromPath(r *http.Request, u store.User) (store.List, store.
 	return l, it, err
 }
 
-func (s *Server) toggleItem(w http.ResponseWriter, r *http.Request, u store.User) error {
+// checkItem checks an item off. Checking and unchecking are separate,
+// idempotent requests so that a browser can safely replay them after being
+// offline.
+func (s *Server) checkItem(w http.ResponseWriter, r *http.Request, u store.User) error {
 	l, it, err := s.itemFromPath(r, u)
 	if err != nil {
 		return err
 	}
-	checked := !it.Checked
-	if err := s.store.SetItemChecked(r.Context(), l.HouseholdID, l.ID, it.ID, checked); err != nil {
+	if err := s.store.SetItemChecked(r.Context(), l.HouseholdID, l.ID, it.ID, true); err != nil {
 		return err
 	}
-	var undo *views.UndoView
-	if checked {
-		undo = &views.UndoView{ListID: l.ID, Item: it}
+	return s.renderItems(w, r, u, l, views.Toast(views.UndoCheck(l.ID, it)))
+}
+
+func (s *Server) moveItem(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, it, err := s.itemFromPath(r, u)
+	if err != nil {
+		return err
 	}
-	return s.renderItems(w, r, u, l, undo)
+	targetID, err := pathID(r, "target")
+	if err != nil {
+		return err
+	}
+	// The store only moves within the list's household.
+	if _, err := s.store.MoveItem(r.Context(), l.HouseholdID, l.ID, it.ID, targetID); err != nil {
+		return err
+	}
+	target, err := s.store.List(r.Context(), l.HouseholdID, targetID)
+	if err != nil {
+		return err
+	}
+	s.events.publish(target.ID)
+	return s.renderItems(w, r, u, l, views.Toast(views.Moved(it, target)))
 }
 
 func (s *Server) uncheckItem(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -231,6 +320,7 @@ func (s *Server) startTrip(w http.ResponseWriter, r *http.Request, u store.User)
 	if _, err := s.store.StartTrip(r.Context(), l.HouseholdID, l.ID); err != nil && !isConflict(err) {
 		return err
 	}
+	s.events.publish(l.ID)
 	redirect(w, r, listURL(l.ID))
 	return nil
 }
@@ -247,6 +337,7 @@ func (s *Server) stopTrip(w http.ResponseWriter, r *http.Request, u store.User) 
 	if _, err := s.store.StopTrip(r.Context(), l.HouseholdID, l.ID, cost); err != nil && !isConflict(err) {
 		return err
 	}
+	s.events.publish(l.ID)
 	redirect(w, r, listURL(l.ID))
 	return nil
 }
@@ -271,6 +362,7 @@ func (s *Server) renameList(w http.ResponseWriter, r *http.Request, u store.User
 	if err := s.store.RenameList(r.Context(), l.HouseholdID, l.ID, r.FormValue("name")); err != nil {
 		return err
 	}
+	s.events.publish(l.ID)
 	redirect(w, r, listURL(l.ID)+"/settings")
 	return nil
 }
@@ -284,6 +376,7 @@ func (s *Server) deleteList(w http.ResponseWriter, r *http.Request, u store.User
 		return err
 	}
 	s.log.InfoContext(r.Context(), "list deleted", "list_id", l.ID, "user_id", u.ID)
+	s.events.publish(l.ID)
 	redirect(w, r, "/")
 	return nil
 }
@@ -305,6 +398,7 @@ func (s *Server) addStaple(w http.ResponseWriter, r *http.Request, u store.User)
 	if err := s.store.AddStaple(r.Context(), l.HouseholdID, l.ID, r.FormValue("name")); err != nil {
 		return err
 	}
+	s.events.publish(l.ID)
 	redirect(w, r, stapleReturnURL(r, l.ID))
 	return nil
 }
@@ -321,6 +415,7 @@ func (s *Server) deleteStaple(w http.ResponseWriter, r *http.Request, u store.Us
 	if err := s.store.DeleteStaple(r.Context(), l.HouseholdID, l.ID, stapleID); err != nil {
 		return err
 	}
+	s.events.publish(l.ID)
 	redirect(w, r, stapleReturnURL(r, l.ID))
 	return nil
 }

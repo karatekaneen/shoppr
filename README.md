@@ -16,42 +16,52 @@ are in English.
 <table>
   <tr>
     <th>Households and lists</th>
-    <th>Writing the list</th>
+    <th>Store order and running low</th>
     <th>Fuzzy finding</th>
   </tr>
   <tr>
     <td width="33%"><img src="docs/screenshots/01-home.png" alt="Start page with an invitation and the household's lists"></td>
-    <td width="33%"><img src="docs/screenshots/02-list.png" alt="A planned trip with staples as quick picks"></td>
+    <td width="33%"><img src="docs/screenshots/02-list.png" alt="A planned trip sorted in store order, with staples that are running low"></td>
     <td width="33%"><img src="docs/screenshots/03-fuzzy-search.png" alt="Fuzzy finding of previous items"></td>
   </tr>
   <tr>
+    <th>Moving an item</th>
     <th>Shopping, with undo</th>
+    <th>Offline in the store</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/04-move-item.png" alt="The item menu with lists to move the item to"></td>
+    <td width="33%"><img src="docs/screenshots/05-shopping.png" alt="An active trip with checked items and the undo toast"></td>
+    <td width="33%"><img src="docs/screenshots/06-offline.png" alt="A check-off waiting to be sent while offline"></td>
+  </tr>
+  <tr>
     <th>Finishing with a cost</th>
     <th>History</th>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/screenshots/04-shopping.png" alt="An active trip with checked items and the undo toast"></td>
-    <td width="33%"><img src="docs/screenshots/05-finish-with-cost.png" alt="Finishing a trip and entering what it cost"></td>
-    <td width="33%"><img src="docs/screenshots/06-history.png" alt="History grouped by month with costs"></td>
-  </tr>
-  <tr>
     <th>A finished trip</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/07-finish-with-cost.png" alt="Finishing a trip and entering what it cost"></td>
+    <td width="33%"><img src="docs/screenshots/08-history.png" alt="History grouped by month with costs"></td>
+    <td width="33%"><img src="docs/screenshots/09-trip.png" alt="A finished trip with its cost and items"></td>
+  </tr>
+  <tr>
     <th>Statistics</th>
     <th>Rhythm and favourites</th>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/screenshots/07-trip.png" alt="A finished trip with its cost and items"></td>
-    <td width="33%"><img src="docs/screenshots/08-statistics.png" alt="Key figures and spending per week"></td>
-    <td width="33%"><img src="docs/screenshots/09-statistics-charts.png" alt="Weekday chart, most bought items and records"></td>
-  </tr>
-  <tr>
     <th>Household and invitations</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/10-statistics.png" alt="Key figures and spending per week"></td>
+    <td width="33%"><img src="docs/screenshots/11-statistics-charts.png" alt="Weekday chart, most bought items and records"></td>
+    <td width="33%"><img src="docs/screenshots/12-household.png" alt="Household page with members and invitations"></td>
+  </tr>
+  <tr>
     <th>Dark mode</th>
+    <th></th>
     <th></th>
   </tr>
   <tr>
-    <td width="33%"><img src="docs/screenshots/10-household.png" alt="Household page with members and invitations"></td>
-    <td width="33%"><img src="docs/screenshots/11-dark-mode.png" alt="The list in dark mode"></td>
+    <td width="33%"><img src="docs/screenshots/13-dark-mode.png" alt="The list in dark mode"></td>
+    <td width="33%"></td>
     <td width="33%"></td>
   </tr>
 </table>
@@ -82,14 +92,26 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
 - **Lists and staples.** Each list has staples, things that should always be
   at home, shown as quick picks while writing the list. They are never added
   automatically.
+- **Snart slut?** Staples that have usually run out by now (more time has
+  passed since they were last bought than they normally last) are offered
+  first.
+- **Store order.** The list sorts itself in the order you usually pick things
+  up in the store, learned from the order items were checked off on earlier
+  trips. New items go last.
+- **Move items** between the lists of a household, e.g. from ICA to Lidl, from
+  each item's menu. An item with the same name on the target list is merged.
 - **Fuzzy finding** of previously added items, done in the browser: `hmj`
   finds *Havremjölk*.
 - **Shopping trips.** *Starta handling* starts a trip and keeps the screen on.
   Checked items move to *I korgen* with an undo button. *Avsluta* finishes the
   trip, optionally with what it cost, and carries unchecked items over to the
   next trip.
-- **Sync** by polling every 10 seconds; the other phone switches to shopping
-  mode by itself when a trip starts or stops.
+- **Live sync** with server-sent events: a change on one phone shows up on the
+  other at once, including a trip starting or stopping. A 30 second poll is
+  the fallback.
+- **Offline in the store.** Check-offs made without coverage are kept on the
+  phone and sent when the connection is back; the list page itself is cached
+  so it can be opened offline.
 - **History** per month with costs, editable afterwards.
 - **Statistics:** spending per week, which weekdays you shop on, the most
   bought items, records such as the fastest trip, and suggestions for new
@@ -145,8 +167,13 @@ logged and becomes 500.
 - **SQLite with a pure Go driver** (`modernc.org/sqlite`), so the binary
   cross-compiles for the Raspberry Pi without cgo. WAL mode and
   `BEGIN IMMEDIATE` transactions keep concurrent writers simple.
-- **Polling instead of realtime.** Two people sharing a list do not need
-  WebSockets; a 10 second poll is simple and robust behind Tailscale.
+- **Server-sent events instead of WebSockets.** Changes only flow from the
+  server to the browser, so plain HTTP streaming from the standard library is
+  enough. Events carry no data, only "this list changed"; the browser then
+  fetches the list through the normal, access-checked route.
+- **Offline as a queue, not a sync engine.** Only check-offs work offline.
+  They are idempotent requests (`/check`, `/uncheck`), so replaying them later
+  is safe whatever happened meanwhile.
 - **Few dependencies.** See [Conventions](#conventions).
 
 ## Data model
@@ -267,13 +294,29 @@ bars with `style` attributes.
 - **templ** components in `internal/web/views`. Pages that belong to a list
   share `listShell` (title and tabs). Handlers render either a full page or an
   HTML fragment for htmx: adding or checking an item returns the `Items`
-  fragment plus an out-of-band `Undo` toast.
-- **htmx 2** boosts navigation and swaps `#items`. The item list polls itself
-  every 10 seconds; when the trip has started, stopped or been replaced since
-  the page was rendered, the server answers the poll with `HX-Refresh`.
+  fragment plus an out-of-band `Toast` (undo after a check-off, a link after a move).
+- **htmx 2** boosts navigation and swaps `#items`, which refreshes itself on a
+  `refresh` event and every 30 seconds. When the trip has started, stopped or
+  been replaced since the page was rendered, the server answers the refresh
+  with `HX-Refresh` and the page reloads.
+- **Live updates:** each list has an event stream (`/lists/{id}/events`).
+  Every change publishes to an in-memory hub (`internal/web/events.go`), which
+  sends `change` to the browsers showing the list; `static/app.js` turns that
+  into a `refresh` of `#items`. Before each event the server checks that the
+  user still has access, and streams end on shutdown.
+- **Offline check-offs:** when a check-off cannot reach the server, `app.js`
+  toggles the item on the page and queues the request in `localStorage`
+  (`static/offline.js`, tested with Node). The queue is sent in order when the
+  browser is online again; checking and unchecking the same item offline
+  cancels out. The service worker keeps the latest copy of each list page,
+  network first, and signing out deletes the copies.
+- **Store order** (`store.LearnStoreOrder`) compares items pairwise on the
+  recent trips where both were bought and ranks each by the share of items it
+  usually comes before, which works even for items never bought together.
 - **Alpine.js 3** for the item picker, the elapsed time while shopping, the
-  cost panel and the undo toast. htmx must not "settle" `class` and `style`
-  attributes, because Alpine owns them.
+  cost panel, the item menu and the toasts. htmx must not "settle" `class` and
+  `style` attributes, because Alpine owns them. While an item menu is open,
+  refreshes of the list are held back so that it does not close.
 - **Fuzzy finding** (`static/fuzzy.js`, no dependencies) scores matches with a
   small dynamic programme: every query letter must appear in order, word starts
   and consecutive letters score higher, case and diacritics are ignored, and
@@ -281,7 +324,8 @@ bars with `style` attributes.
 - **Styling** is plain CSS with design tokens and a dark mode, Inter as the
   font (bundled, SIL Open Font License) and inline SVG icons.
 - **PWA:** `/manifest.webmanifest` and `/sw.js`, which pre-caches the static
-  assets under a version derived from their contents. Static URLs carry the
+  assets under a version derived from their contents and keeps list pages for
+  offline use. Static URLs carry the
   same version (`?v=`) and are cached for a year.
 
 htmx, Alpine.js and Inter are vendored into `internal/web/static`, so nothing
@@ -348,7 +392,7 @@ All configuration is read from environment variables.
 | `SHOPPR_ALLOWED_EMAILS` | | Comma-separated Google accounts allowed to sign in. Required with Google. |
 | `SHOPPR_DEV_USER` | | Enables a sign-in button for this email. Only allowed with a localhost base URL. |
 | `SHOPPR_TIMEZONE` | `Europe/Stockholm` | Time zone used when showing times. |
-| `SHOPPR_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Polling requests log at `debug`. |
+| `SHOPPR_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. List refreshes and event streams log at `debug`. |
 | `SHOPPR_LOG_FORMAT` | `text` | `text` or `json`. |
 
 ### Sign in with Google

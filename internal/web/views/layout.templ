@@ -30,6 +30,7 @@ templ layout(page Page) {
 			<link rel="stylesheet" href={ asset(page, "app.css") }/>
 			<script src={ asset(page, "htmx.min.js") } defer></script>
 			<script src={ asset(page, "fuzzy.js") } defer></script>
+			<script src={ asset(page, "offline.js") } defer></script>
 			<script src={ asset(page, "app.js") } defer></script>
 			<script src={ asset(page, "alpine.min.js") } defer></script>
 		</head>
@@ -55,6 +56,12 @@ templ layout(page Page) {
 			<main>
 				{ children... }
 			</main>
+			// Shown by static/app.js while the browser is offline or has check-offs
+			// waiting to be sent.
+			<div id="connection" class="connection" role="status" aria-live="polite" hidden>
+				@icon("wifi-off", 15)
+				<span class="connection-text"></span>
+			</div>
 		</body>
 	</html>
 }

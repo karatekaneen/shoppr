@@ -24,7 +24,8 @@ The README shows screenshots of the current design from `docs/screenshots`.
 They must never fall behind the app.
 
 - **Whenever a change affects what the user sees** (any `.templ` file,
-  `internal/web/static/app.css`, `app.js`, `fuzzy.js`, icons or fonts, or text
+  `internal/web/static/app.css`, `app.js`, `fuzzy.js`, `offline.js`, icons or
+  fonts, or text
   shown in the interface), run `tools/screenshots/run.sh` and commit the
   updated images in the same change.
 - **Look at the images** before committing. Check that nothing overflows,
@@ -77,6 +78,12 @@ They must never fall behind the app.
   elements from swapped content, and it must not settle `class` or `style`
   attributes, which Alpine owns.
 - **State changes** only on POST, so that the cross-origin protection applies.
+- **Live updates.** Every handler that changes a list calls
+  `s.events.publish(listID)` (item changes do it through `renderItems`).
+  Events never carry data: the browser refetches through the normal routes.
+- **Offline replay.** Requests that the browser may queue offline must be
+  idempotent and match the allow-list in `static/offline.js` (today only
+  `/check` and `/uncheck`).
 
 ## Data
 

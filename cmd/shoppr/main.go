@@ -127,6 +127,8 @@ func run() error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(handler, slog.LevelWarn),
 	}
+	// Event streams stay open until the client leaves; end them on shutdown.
+	httpServer.RegisterOnShutdown(srv.Shutdown)
 
 	errc := make(chan error, 1)
 	go func() {

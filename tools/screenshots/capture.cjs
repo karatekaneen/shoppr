@@ -32,7 +32,10 @@ const ERIK = "demo-erik";
     const page = await context.newPage();
     page.on("pageerror", (err) => problems.push(err.message));
     page.on("console", (msg) => {
-      if (msg.type() === "error") problems.push(msg.text());
+      // Failed requests are expected while a phone is deliberately offline.
+      if (msg.type() === "error" && !/ERR_INTERNET_DISCONNECTED|Failed to load resource|htmx:(sendError|afterRequest)/.test(msg.text())) {
+        problems.push(msg.text());
+      }
     });
     return page;
   }
@@ -59,6 +62,16 @@ const ERIK = "demo-erik";
   await anna.fill(".add-item input[name=name]", "");
   await anna.keyboard.press("Escape");
 
+  // The item menu, opened but not used, so the demo data stays as it is.
+  await anna.click('.item:has-text("Diskmedel") .menu-button');
+  await anna.waitForSelector('.item:has-text("Diskmedel") .menu', { state: "visible" });
+  await anna.evaluate(() => {
+    const menu = document.querySelector('.item-menu [role="menu"]:not([style*="display: none"])');
+    window.scrollTo(0, menu.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 40);
+  });
+  await shot(anna, "04-move-item");
+  await anna.keyboard.press("Escape");
+
   const erik = await phone(ERIK);
   await erik.goto(base + "/lists/1");
   await erik.click("text=Starta handling");
@@ -68,38 +81,49 @@ const ERIK = "demo-erik";
     await erik.waitForSelector(`.item.checked:has-text("${name}")`);
   }
   await erik.waitForSelector('.toast:has-text("Bananer")');
-  await shot(erik, "04-shopping");
+  await shot(erik, "05-shopping");
+
+  // Check-offs without coverage are kept and sent later.
+  await erik.context().setOffline(true);
+  await erik.click('.item:has-text("Krossade tomater") button.check');
+  await erik.waitForSelector('.item.pending:has-text("Krossade tomater")');
+  await erik.waitForSelector("#connection:not([hidden])");
+  await erik.evaluate(() => window.scrollTo(0, 0));
+  await shot(erik, "06-offline");
+  await erik.context().setOffline(false);
+  await erik.evaluate(() => window.dispatchEvent(new Event("online")));
+  await erik.waitForSelector("#connection", { state: "hidden" });
 
   await erik.click('button:has-text("Avsluta")');
   await erik.waitForSelector("#trip-cost", { state: "visible" });
   await erik.fill("#trip-cost", "642,50");
-  await shot(erik, "05-finish-with-cost");
+  await shot(erik, "07-finish-with-cost");
 
   await erik.goto(base + "/lists/1/history");
   await erik.waitForSelector(".rows a.row");
-  await shot(erik, "06-history");
+  await shot(erik, "08-history");
 
   await erik.click(".rows a.row >> nth=0");
   await erik.waitForSelector("text=Kostnad");
-  await shot(erik, "07-trip");
+  await shot(erik, "09-trip");
 
   await erik.goto(base + "/lists/1/stats");
   await erik.waitForSelector("text=Mest köpta");
-  await shot(erik, "08-statistics");
+  await shot(erik, "10-statistics");
   await erik.evaluate(() => {
     const heading = [...document.querySelectorAll("h3")].find((h) => h.textContent.includes("När ni handlar"));
     window.scrollTo(0, heading.getBoundingClientRect().top + window.scrollY - 90);
   });
-  await shot(erik, "09-statistics-charts");
+  await shot(erik, "11-statistics-charts");
 
   await anna.goto(base + "/households/1");
   await anna.waitForSelector("text=Medlemmar");
-  await shot(anna, "10-household");
+  await shot(anna, "12-household");
 
   const dark = await phone(ANNA, { colorScheme: "dark" });
   await dark.goto(base + "/lists/1");
   await dark.waitForSelector(".badge.live");
-  await shot(dark, "11-dark-mode");
+  await shot(dark, "13-dark-mode");
 
   await browser.close();
   if (problems.length > 0) {

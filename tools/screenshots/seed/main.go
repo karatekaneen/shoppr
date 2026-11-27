@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/karatekaneen/shoppr/internal/store"
@@ -132,13 +133,15 @@ func seed(ctx context.Context, path string) error {
 	}
 	shoppers := []int64{anna.ID, erik.ID}
 	for i, trip := range trips {
+		basket := baskets[i%len(baskets)]
 		start, err := time.ParseInLocation("15:04", trip.start, loc)
 		if err != nil {
 			return err
 		}
 		at := today.AddDate(0, 0, -60+trip.day).Add(time.Duration(start.Hour())*time.Hour + time.Duration(start.Minute())*time.Minute)
 		now = at.Add(-20 * time.Hour)
-		for j, name := range baskets[i%len(baskets)] {
+		ids := map[string]int64{}
+		for j, name := range basket {
 			now = now.Add(time.Hour)
 			quantity := ""
 			if j == 3 {
@@ -148,13 +151,20 @@ func seed(ctx context.Context, path string) error {
 			if err != nil {
 				return err
 			}
-			if err := st.SetItemChecked(ctx, home.ID, ica.ID, id, true); err != nil {
-				return err
-			}
+			ids[name] = id
 		}
 		now = at
 		if _, err := st.StartTrip(ctx, home.ID, ica.ID); err != nil {
 			return err
+		}
+		// Items are picked up in the order of the aisles, whatever order they
+		// were written in, which is what the app learns as the store order.
+		step := time.Duration(trip.minutes) * time.Minute / time.Duration(len(basket)+1)
+		for _, name := range inAisleOrder(basket) {
+			now = now.Add(step)
+			if err := st.SetItemChecked(ctx, home.ID, ica.ID, ids[name], true); err != nil {
+				return err
+			}
 		}
 		now = at.Add(time.Duration(trip.minutes) * time.Minute)
 		var cost *int64
@@ -178,6 +188,27 @@ func seed(ctx context.Context, path string) error {
 		}
 	}
 	return nil
+}
+
+// aisles is the order of things in the demo store: fruit and vegetables by
+// the entrance, then bread, dry goods, meat and fish, dairy, and household
+// goods by the checkout.
+var aisles = []string{
+	"Bananer", "Äpplen", "Gurka", "Tomater", "Sallad", "Paprika", "Lök", "Potatis", "Basilika",
+	"Bröd", "Kanelbullar", "Havregryn", "Kaffe", "Pasta", "Ris", "Krossade tomater", "Tacoskal", "Salsa",
+	"Kycklingfilé", "Köttfärs", "Laxfilé", "Fiskpinnar", "Ärtor",
+	"Mjölk", "Havremjölk", "Yoghurt", "Gräddfil", "Smör", "Ost", "Parmesan", "Ägg",
+	"Toalettpapper", "Diskmedel",
+}
+
+func inAisleOrder(names []string) []string {
+	position := map[string]int{}
+	for i, name := range aisles {
+		position[name] = i
+	}
+	sorted := slices.Clone(names)
+	slices.SortStableFunc(sorted, func(a, b string) int { return position[a] - position[b] })
+	return sorted
 }
 
 // join invites a user to a household and accepts the invitation.

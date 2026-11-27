@@ -1,6 +1,8 @@
 package web_test
 
 import (
+	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -234,7 +236,7 @@ func TestShoppingFlow(t *testing.T) {
 	is.True(strings.Contains(resp.body, "Avsluta handling"))
 
 	// Checking off an item shows an undo toast out of band.
-	resp = app.htmx(http.MethodPost, "/lists/1/items/2/toggle", url.Values{})
+	resp = app.htmx(http.MethodPost, "/lists/1/items/2/check", url.Values{})
 	is.Equal(resp.status, http.StatusOK)
 	is.True(strings.Contains(resp.body, `class="item checked"`))
 	is.True(strings.Contains(resp.body, `hx-swap-oob="true"`))
@@ -244,7 +246,7 @@ func TestShoppingFlow(t *testing.T) {
 	is.Equal(resp.status, http.StatusOK)
 	is.True(!strings.Contains(resp.body, `class="item checked"`))
 
-	resp = app.htmx(http.MethodPost, "/lists/1/items/2/toggle", url.Values{})
+	resp = app.htmx(http.MethodPost, "/lists/1/items/2/check", url.Values{})
 	is.Equal(resp.status, http.StatusOK)
 
 	resp = app.post("/lists/1/stop", url.Values{"cost": {"tolv kronor"}})
@@ -630,7 +632,7 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 	owner.post("/lists/1/staples", url.Values{"name": {"Kaffe"}})
 	owner.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Mjölk"}})
 	owner.post("/lists/1/start", nil)
-	owner.htmx(http.MethodPost, "/lists/1/items/1/toggle", nil)
+	owner.htmx(http.MethodPost, "/lists/1/items/1/check", nil)
 	owner.post("/lists/1/stop", url.Values{"cost": {"100"}}) // trip 1 is finished, trip 2 is open
 	owner.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Bröd"}})
 	invitee := app.as("invitee@example.com")
@@ -653,7 +655,9 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 		{"GET", "/lists/1"},
 		{"GET", "/lists/1/items?trip=2&status=planned"},
 		{"POST", "/lists/1/items"},
-		{"POST", "/lists/1/items/2/toggle"},
+		{"GET", "/lists/1/events"},
+		{"POST", "/lists/1/items/2/check"},
+		{"POST", "/lists/1/items/2/move/1"},
 		{"POST", "/lists/1/items/2/uncheck"},
 		{"POST", "/lists/1/items/2/delete"},
 		{"POST", "/lists/1/start"},
@@ -692,4 +696,90 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 	is.True(strings.Contains(owner.get("/lists/1/settings").body, "Ta bort Kaffe"))
 	is.True(strings.Contains(owner.get("/lists/1/history").body, "100 kr"))
 	is.True(strings.Contains(invitee.get("/").body, "owner bjöd in dig")) // invitation intact
+}
+
+func TestCheckAndUncheckAreIdempotent(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	app.devLogin()
+	app.createHousehold("Hemmet")
+	app.post("/households/1/lists", url.Values{"name": {"ICA"}})
+	app.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Mjölk"}})
+
+	// Replaying a queued check-off twice must not undo it.
+	for range 2 {
+		resp := app.htmx(http.MethodPost, "/lists/1/items/1/check", nil)
+		is.Equal(resp.status, http.StatusOK)
+		is.True(strings.Contains(resp.body, `class="item checked"`))
+		is.True(strings.Contains(resp.body, `hx-post="/lists/1/items/1/uncheck"`))
+		is.True(strings.Contains(resp.body, "avbockad")) // undo toast
+	}
+	for range 2 {
+		resp := app.htmx(http.MethodPost, "/lists/1/items/1/uncheck", nil)
+		is.True(!strings.Contains(resp.body, `class="item checked"`))
+		is.True(strings.Contains(resp.body, `hx-post="/lists/1/items/1/check"`))
+	}
+}
+
+func TestMoveItemBetweenLists(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	app.devLogin()
+	app.createHousehold("Hemmet")
+	app.post("/households/1/lists", url.Values{"name": {"ICA"}})
+	app.post("/households/1/lists", url.Values{"name": {"Lidl"}})
+	app.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Tvättmedel"}})
+
+	page := app.get("/lists/1").body
+	is.True(strings.Contains(page, "Flytta till"))
+	is.True(strings.Contains(page, `hx-post="/lists/1/items/1/move/2"`))
+
+	resp := app.htmx(http.MethodPost, "/lists/1/items/1/move/2", nil)
+	is.Equal(resp.status, http.StatusOK)
+	is.True(!strings.Contains(resp.body, "Tvättmedel</span>"))
+	is.True(strings.Contains(resp.body, "flyttad till Lidl"))
+	is.True(strings.Contains(app.get("/lists/2").body, `<span class="name">Tvättmedel</span>`))
+
+	// Another household's list is not a valid target.
+	neighbour := app.as("neighbour@example.com")
+	neighbour.createHousehold("Grannarna")
+	neighbour.post("/households/2/lists", url.Values{"name": {"Grannens"}})
+	app.htmx(http.MethodPost, "/lists/2/items", url.Values{"name": {"Kaffe"}})
+	is.Equal(app.htmx(http.MethodPost, "/lists/2/items/2/move/3", nil).status, http.StatusNotFound)
+	is.True(strings.Contains(app.get("/lists/2").body, `<span class="name">Kaffe</span>`))
+}
+
+func TestEventsAreSentWhenTheListChanges(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	anna := app.as("anna@example.com")
+	anna.createHousehold("Hemmet")
+	anna.post("/households/1/lists", url.Values{"name": {"ICA"}})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, app.server.URL+"/lists/1/events", nil)
+	is.NoErr(err)
+	resp, err := anna.client.Do(req)
+	is.NoErr(err)
+	defer resp.Body.Close()
+	is.Equal(resp.StatusCode, http.StatusOK)
+	is.Equal(resp.Header.Get("Content-Type"), "text/event-stream")
+
+	lines := bufio.NewScanner(resp.Body)
+	readUntil := func(want string) bool {
+		for lines.Scan() {
+			if lines.Text() == want {
+				return true
+			}
+		}
+		return false
+	}
+	is.True(readUntil("retry: 3000")) // the stream is open
+
+	anna.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Mjölk"}})
+	is.True(readUntil("event: change"))
+
+	anna.post("/lists/1/start", nil)
+	is.True(readUntil("event: change"))
 }

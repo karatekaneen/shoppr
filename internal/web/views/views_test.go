@@ -67,7 +67,7 @@ func TestListPageEmbedsKnownNames(t *testing.T) {
 	is.True(strings.Contains(html, `&#34;attributesToSettle&#34;:[]`)) // htmx must not reset x-show
 	is.True(strings.Contains(html, `&#34;allowEval&#34;:false`))
 	is.True(strings.Contains(html, `&#34;allowScriptTags&#34;:false`))
-	is.Equal(strings.Count(html, "</script>"), 4) // only the asset scripts
+	is.Equal(strings.Count(html, "</script>"), 5) // only the asset scripts
 }
 
 func TestNiceCeil(t *testing.T) {
@@ -93,4 +93,25 @@ func TestGroupByMonth(t *testing.T) {
 	is.Equal(groups[0].Cost, int64(10000))
 	is.Equal(groups[0].CostedTrips, 1)
 	is.Equal(groups[1].Label, "Oktober 2026")
+}
+
+func TestDueStaplesAreShownFirst(t *testing.T) {
+	is := is.New(t)
+	view := ItemsView{
+		List:    store.List{ID: 1},
+		Trip:    store.Trip{ID: 2, Status: store.TripPlanned},
+		Staples: []store.Staple{{ID: 1, Name: "Kaffe"}, {ID: 2, Name: "Mjölk"}, {ID: 3, Name: "Smör"}},
+		Due:     map[int64]bool{2: true, 3: true},
+		OnList:  map[int64]bool{3: true}, // due but already on the list
+	}
+	var buf bytes.Buffer
+	is.NoErr(Items(view).Render(t.Context(), &buf))
+	html := buf.String()
+
+	due := strings.Index(html, "Snart slut?")
+	rest := strings.Index(html, ">Standardvaror<")
+	is.True(due >= 0 && rest > due)
+	is.True(strings.Index(html, "Mjölk") > due && strings.Index(html, "Mjölk") < rest)
+	is.True(strings.Index(html, "Smör") > rest) // on the list, so not suggested again
+	is.Equal(strings.Count(html, `class="chip due"`), 1)
 }

@@ -7,14 +7,14 @@ import (
 
 templ ListPage(page Page, items ItemsView, knownNames []string) {
 	@listShell(page, items.List, TabList) {
-		@tripBar(items.List, items.Trip, len(items.Items))
+		@tripBar(items.List, items.Trip)
 		@addItemForm(items.List, knownNames)
 		@Items(items)
 		<div id="undo"></div>
 	}
 }
 
-templ tripBar(list store.List, trip store.Trip, itemCount int) {
+templ tripBar(list store.List, trip store.Trip) {
 	if trip.Status == store.TripActive {
 		<section class="card" data-wake-lock x-data={ stopState(trip) } x-init="setInterval(() => now = Date.now(), 15000)">
 			<div class="trip-bar">
@@ -45,8 +45,9 @@ templ tripBar(list store.List, trip store.Trip, itemCount int) {
 	} else {
 		<section class="card trip-bar">
 			<div class="status">
+				// No item count here: this bar is not part of the refreshed list,
+				// so a count would go stale. "Att handla" shows the current one.
 				<span class="badge">Planerad</span>
-				<span>{ itemWord(itemCount) }</span>
 			</div>
 			<form method="post" action={ ListURL(list.ID, "start") }>
 				<button class="btn primary">

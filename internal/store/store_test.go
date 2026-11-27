@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -479,4 +480,126 @@ func TestListOverviews(t *testing.T) {
 	is.Equal(overviews[1].Name, "ICA")
 	is.Equal(overviews[1].Status, store.TripActive)
 	is.Equal(overviews[1].Remaining, 2)
+}
+
+func TestStoreOrder(t *testing.T) {
+	is := is.New(t)
+	s, c := newStore(t)
+	l, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+
+	// Bananas are always picked up first and milk last, wherever they were
+	// written on the list.
+	shopInOrder := func(names ...string) {
+		ids := map[string]int64{}
+		for i := len(names) - 1; i >= 0; i-- { // written in reverse
+			id, err := s.AddItem(ctx(t), hh, l.ID, names[i], "", 0)
+			is.NoErr(err)
+			ids[names[i]] = id
+		}
+		_, err := s.StartTrip(ctx(t), hh, l.ID)
+		is.NoErr(err)
+		for _, n := range names {
+			c.advance(time.Minute)
+			is.NoErr(s.SetItemChecked(ctx(t), hh, l.ID, ids[n], true))
+		}
+		_, err = s.StopTrip(ctx(t), hh, l.ID, nil)
+		is.NoErr(err)
+	}
+	shopInOrder("Bananer", "Bröd", "Mjölk")
+	shopInOrder("Bananer", "Ost", "Mjölk")
+
+	order, err := s.LearnStoreOrder(ctx(t), hh, l.ID)
+	is.NoErr(err)
+	rank := order.Rank([]string{"Mjölk", "Ost", "bananer", "Bröd", "Kaffe"})
+	is.True(rank["bananer"] < rank["bröd"])
+	is.True(rank["bröd"] < rank["mjölk"])
+	is.True(rank["ost"] < rank["mjölk"])
+	_, known := rank["kaffe"]
+	is.True(!known)
+	is.True(order.Knows("MJÖLK"))
+
+	other, err := s.LearnStoreOrder(ctx(t), 999, l.ID)
+	is.NoErr(err)
+	is.True(!other.Knows("Mjölk")) // scoped to the household
+}
+
+// Small baskets must not outweigh what is seen on trips where items were
+// bought together, and items never bought together are placed through the
+// items they were bought with.
+func TestStoreOrderComparesItemsBoughtTogether(t *testing.T) {
+	is := is.New(t)
+	order := store.NewStoreOrder([][]string{
+		{"Pasta", "Mjölk"},
+		{"Pasta", "Mjölk", "Ost"},
+		{"Mjölk", "Ägg", "Smör", "Ost"}, // milk first in a basket of dairy
+		{"Bröd", "Mjölk"},
+		{"Bröd", "Pasta"},
+	})
+	rank := order.Rank([]string{"Mjölk", "Pasta", "Bröd"})
+	is.True(rank["bröd"] < rank["pasta"])
+	is.True(rank["pasta"] < rank["mjölk"])
+
+	// Äpplen and Grädde were never bought together, but Bröd links them.
+	chain := store.NewStoreOrder([][]string{{"Äpplen", "Bröd"}, {"Bröd", "Grädde"}})
+	rank = chain.Rank([]string{"Grädde", "Äpplen"})
+	is.True(rank["äpplen"] < rank["grädde"])
+}
+
+func TestMoveItem(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	ica, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+	lidl, err := s.CreateList(ctx(t), hh, "Lidl")
+	is.NoErr(err)
+
+	milk, err := s.AddItem(ctx(t), hh, ica.ID, "Mjölk", "2 l", 0)
+	is.NoErr(err)
+	moved, err := s.MoveItem(ctx(t), hh, ica.ID, milk, lidl.ID)
+	is.NoErr(err)
+	is.Equal(moved, milk)
+	is.Equal(len(currentItems(t, s, ica.ID)), 0)
+	is.Equal(names(currentItems(t, s, lidl.ID)), []string{"Mjölk"})
+	is.Equal(currentItems(t, s, lidl.ID)[0].Quantity, "2 l")
+
+	// Moving onto an item with the same name merges them.
+	again, err := s.AddItem(ctx(t), hh, ica.ID, "mjölk", "", 0)
+	is.NoErr(err)
+	merged, err := s.MoveItem(ctx(t), hh, ica.ID, again, lidl.ID)
+	is.NoErr(err)
+	is.Equal(merged, milk)
+	is.Equal(len(currentItems(t, s, lidl.ID)), 1)
+	is.Equal(len(currentItems(t, s, ica.ID)), 0)
+
+	// Checked items, unknown items and the same list cannot be moved.
+	bread, err := s.AddItem(ctx(t), hh, ica.ID, "Bröd", "", 0)
+	is.NoErr(err)
+	is.NoErr(s.SetItemChecked(ctx(t), hh, ica.ID, bread, true))
+	_, err = s.MoveItem(ctx(t), hh, ica.ID, bread, lidl.ID)
+	is.True(errors.Is(err, store.ErrNotFound))
+	_, err = s.MoveItem(ctx(t), hh, ica.ID, 9999, lidl.ID)
+	is.True(errors.Is(err, store.ErrNotFound))
+	_, err = s.MoveItem(ctx(t), hh, ica.ID, bread, ica.ID)
+	is.True(errors.Is(err, store.ErrInvalid))
+}
+
+func TestMoveItemStaysInHousehold(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	ica, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+	neighbour := newUser(t, s, "neighbour@example.com")
+	theirs, err := s.CreateHousehold(ctx(t), neighbour.ID, "Grannarna")
+	is.NoErr(err)
+	theirList, err := s.CreateList(ctx(t), theirs.ID, "Grannens")
+	is.NoErr(err)
+
+	milk, err := s.AddItem(ctx(t), hh, ica.ID, "Mjölk", "", 0)
+	is.NoErr(err)
+	_, err = s.MoveItem(ctx(t), hh, ica.ID, milk, theirList.ID)
+	is.True(errors.Is(err, store.ErrNotFound)) // cannot move into another household
+	_, err = s.MoveItem(ctx(t), theirs.ID, ica.ID, milk, theirList.ID)
+	is.True(errors.Is(err, store.ErrNotFound)) // nor pull from one
+	is.Equal(len(currentItems(t, s, ica.ID)), 1)
 }
