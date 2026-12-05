@@ -309,3 +309,60 @@ func TestSwitchHousehold(t *testing.T) {
 	is.True(strings.Contains(page, ">Stugan<"))
 	is.True(strings.Contains(page, `action="/households"`))
 }
+
+func TestQuickChoicesInTheTaskMenu(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Ring rörmokaren"}})
+
+	page := app.get("/todos/1").body
+	is.True(strings.Contains(page, `action="/todos/1/tasks/1/plan"`))
+	is.True(strings.Contains(page, `name="day" value="tomorrow"`))
+	is.True(strings.Contains(page, `name="assignee" value="1"`))
+
+	resp := app.htmx(http.MethodPost, "/todos/1/tasks/1/plan", url.Values{"day": {"tomorrow"}})
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "Imorgon"))
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/assign", url.Values{"assignee": {"1"}})
+	is.True(strings.Contains(resp.body, `class="avatar c1" title="dev"`))
+	is.True(strings.Contains(resp.body, `title="dev" aria-pressed="true"`) || strings.Contains(resp.body, `aria-pressed="true" title="dev"`))
+
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/plan", url.Values{"day": {"none"}})
+	is.True(strings.Contains(resp.body, "Utan datum") || strings.Contains(resp.body, ">Att göra<"))
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/assign", url.Values{"assignee": {"0"}})
+	is.True(!strings.Contains(resp.body, `class="task-assignee"`))
+
+	is.Equal(app.htmx(http.MethodPost, "/todos/1/tasks/1/plan", url.Values{"day": {"someday"}}).status, http.StatusBadRequest)
+	is.Equal(app.htmx(http.MethodPost, "/todos/1/tasks/1/assign", url.Values{"assignee": {"99"}}).status, http.StatusBadRequest)
+
+	// A repeating task only moves its open occurrence and cannot lose its date.
+	app.post("/todos/1/tasks/1", url.Values{"title": {"Ring rörmokaren"}, "planned_date": {today()}, "planned_time": {"08:30"},
+		"repeat": {"week"}, "every": {"1"}, "from": {"schedule"}})
+	app.htmx(http.MethodPost, "/todos/1/tasks/1/plan", url.Values{"day": {"tomorrow"}})
+	task, err := app.store.Task(t.Context(), 1, 1, 1)
+	is.NoErr(err)
+	is.Equal(task.Planned.Date.String(), tomorrow())
+	is.Equal(task.Planned.Clock(), "08:30")
+	is.Equal(task.Scheduled.String(), today())
+	is.Equal(app.htmx(http.MethodPost, "/todos/1/tasks/1/plan", url.Values{"day": {"none"}}).status, http.StatusBadRequest)
+}
+
+func TestNewTaskWithEverySetting(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	is.True(strings.Contains(app.get("/todos/1").body, `data-advanced="/todos/1/tasks/new"`))
+
+	page := app.get("/todos/1/tasks/new?title=Byt+d%C3%A4ck").body
+	is.True(strings.Contains(page, `value="Byt däck"`))
+	is.True(strings.Contains(page, `action="/todos/1/tasks"`))
+	is.True(strings.Contains(page, "Lägg till"))
+	is.True(!strings.Contains(page, "Ta bort uppgiften"))
+
+	// Submitted as a boosted form, it goes back to the list.
+	resp := app.do(http.MethodPost, "/todos/1/tasks", url.Values{
+		"title": {"Byt däck"}, "planned_date": {tomorrow()}, "assignee": {"1"},
+	}, map[string]string{"HX-Request": "true", "HX-Boosted": "true"})
+	is.Equal(resp.status, http.StatusSeeOther)
+	is.Equal(resp.header.Get("Location"), "/todos/1")
+	is.True(strings.Contains(app.get("/todos/1").body, "Byt däck"))
+}

@@ -145,3 +145,23 @@ func TestDayLabel(t *testing.T) {
 	is.Equal(dayLabel(today, today.AddDays(7)), "lör 12 dec")
 	is.Equal(dayLabel(today, today.AddDays(30)), "mån 4 jan 2027")
 }
+
+func TestQuickDays(t *testing.T) {
+	is := is.New(t)
+	keys := func(today string) map[string]string {
+		d, err := recur.ParseDate(today)
+		is.NoErr(err)
+		out := map[string]string{}
+		for _, q := range QuickDays(d) {
+			out[q.Key] = q.Date.String()
+		}
+		return out
+	}
+	wed := keys("2026-12-02")
+	is.Equal(wed["tomorrow"], "2026-12-03")
+	is.Equal(wed["weekend"], "2026-12-05")  // Saturday
+	is.Equal(wed["nextweek"], "2026-12-07") // Monday
+	sun := keys("2026-12-06")
+	is.Equal(sun["weekend"], "2026-12-06") // already the weekend
+	is.Equal(sun["nextweek"], "2026-12-07")
+}

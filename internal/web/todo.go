@@ -98,7 +98,11 @@ func (s *Server) loadTodoView(r *http.Request, u store.User, l store.TodoList) (
 	if err != nil {
 		return views.TodoView{}, err
 	}
-	v := views.TodoView{List: l, Sort: sort, Mine: wantsMine(r), Now: now, Empty: true}
+	members, err := s.store.Members(ctx, u.ID, l.HouseholdID)
+	if err != nil {
+		return views.TodoView{}, err
+	}
+	v := views.TodoView{List: l, Sort: sort, Mine: wantsMine(r), Now: now, Empty: true, Members: members}
 	var open []store.Task
 	for _, t := range tasks {
 		if !t.Done() {
@@ -190,7 +194,9 @@ func (s *Server) tasksPartial(w http.ResponseWriter, r *http.Request, u store.Us
 // that section back instead.
 func (s *Server) renderTasks(w http.ResponseWriter, r *http.Request, u store.User, l store.TodoList, toast templ.Component) error {
 	s.events.publish(todoTopic(l.ID))
-	if !isHTMX(r) {
+	// Plain and boosted form posts, like the full form of a new task, go
+	// back to the list page.
+	if !isHTMX(r) || isBoosted(r) {
 		redirect(w, r, todoURL(l.ID))
 		return nil
 	}
@@ -332,6 +338,78 @@ func (s *Server) taskPage(w http.ResponseWriter, r *http.Request, u store.User) 
 	}
 	v := views.TaskPageView{List: l, Task: t, Members: members, Log: log}
 	return s.render(w, r, http.StatusOK, views.TaskPage(s.listPage(r, u, h, t.Title), v))
+}
+
+// newTaskPage is the full form for a new task, opened by pressing and
+// holding the add button. It keeps the title written so far.
+func (s *Server) newTaskPage(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, h, err := s.todoFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	members, err := s.store.Members(r.Context(), u.ID, l.HouseholdID)
+	if err != nil {
+		return err
+	}
+	t := store.Task{ListID: l.ID, Title: strings.TrimSpace(r.URL.Query().Get("title"))}
+	v := views.TaskPageView{List: l, Task: t, Members: members, New: true}
+	return s.render(w, r, http.StatusOK, views.TaskPage(s.listPage(r, u, h, "Ny uppgift"), v))
+}
+
+// planTask sets the date of a task from its menu: today, tomorrow, the
+// weekend, next week, or no date. A repeating task only moves its open
+// occurrence, and keeps its time of day.
+func (s *Server) planTask(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, t, err := s.taskFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	in := t.Input()
+	in.OnlyThisOccurrence = true
+	day := r.FormValue("day")
+	switch {
+	case day == "none" && !t.Repeats():
+		in.Planned = recur.When{Minute: recur.NoTime}
+	case t.Repeats() && t.Planned.IsZero():
+		date, ok := views.QuickDayByKey(s.today(), day)
+		if !ok {
+			return fmt.Errorf("%w: unknown day %q", store.ErrInvalid, day)
+		}
+		in.Deadline.Date = date
+	default:
+		date, ok := views.QuickDayByKey(s.today(), day)
+		if !ok {
+			return fmt.Errorf("%w: unknown day %q", store.ErrInvalid, day)
+		}
+		if in.Planned.IsZero() {
+			in.Planned = recur.NewWhen(date)
+		} else {
+			in.Planned.Date = date
+		}
+	}
+	if err := s.store.UpdateTask(r.Context(), l.HouseholdID, l.ID, t.ID, in); err != nil {
+		return err
+	}
+	return s.renderTasks(w, r, u, l, nil)
+}
+
+// assignTask sets who does a task from its menu; 0 is no one.
+func (s *Server) assignTask(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, t, err := s.taskFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	assignee, err := strconv.ParseInt(r.FormValue("assignee"), 10, 64)
+	if err != nil || assignee < 0 {
+		return fmt.Errorf("%w: assignee", store.ErrInvalid)
+	}
+	in := t.Input()
+	in.OnlyThisOccurrence = true
+	in.AssigneeID = assignee
+	if err := s.store.UpdateTask(r.Context(), l.HouseholdID, l.ID, t.ID, in); err != nil {
+		return err
+	}
+	return s.renderTasks(w, r, u, l, nil)
 }
 
 func (s *Server) saveTask(w http.ResponseWriter, r *http.Request, u store.User) error {

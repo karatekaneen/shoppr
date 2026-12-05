@@ -86,13 +86,13 @@ are in English.
   </tr>
   <tr>
     <th>Households</th>
-    <th></th>
-    <th></th>
+    <th>Quick choices on a task</th>
+    <th>A new task with every setting</th>
   </tr>
   <tr>
     <td width="33%"><img src="docs/screenshots/22-households.png" alt="The households page with invitations, the user's households and a form for a new one"></td>
-    <td width="33%"></td>
-    <td width="33%"></td>
+    <td width="33%"><img src="docs/screenshots/23-task-quick-choices.png" alt="A task's menu with quick dates and assignees"></td>
+    <td width="33%"><img src="docs/screenshots/24-new-task.png" alt="The full form for a new task, opened by holding the add button"></td>
   </tr>
 </table>
 
@@ -170,6 +170,11 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
   list, can be made a checklist in its settings. Its completed tasks then stay
   under *Klart* until someone presses *Avbocka alla*, which unchecks them all
   for the next time.
+- **Quick choices on tasks.** Pressing and holding a task (or its menu
+  button) offers *Idag*, *Imorgon*, *I helgen* and *Nästa vecka*, and the
+  household's members to assign it to. A repeating task only moves its open
+  occurrence. Pressing and holding the add button (or right-clicking it)
+  opens the full form for a new task with the title written so far.
 - **Handla på.** From a shopping list that is being written, *Uppgift* adds
   "Handla på ICA" to a to-do list of the household. The task links back to
   the list, and while it is open, asking again does not add another.

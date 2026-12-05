@@ -224,6 +224,12 @@ type Task struct {
 	deadlineOffset sql.NullInt64
 }
 
+// Input returns what a user can set on the task, as it is now.
+func (t Task) Input() TaskInput {
+	return TaskInput{Title: t.Title, Note: t.Note, AssigneeID: t.AssigneeID,
+		Planned: t.Planned, Deadline: t.Deadline, Rule: t.Rule}
+}
+
 // Done reports whether a one-off task has been completed.
 func (t Task) Done() bool { return !t.DoneAt.IsZero() }
 

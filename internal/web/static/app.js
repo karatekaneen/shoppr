@@ -485,6 +485,58 @@
     if (event.target.closest && event.target.closest("li.item .check, li.item .task-main")) event.preventDefault();
   });
 
+  // Press and hold the add button of a to-do list, or right-click it, to
+  // open the full form for a new task with the title written so far.
+  let advanced = null;
+  let advancedFired = false;
+
+  function openAdvanced(button) {
+    advancedFired = true;
+    haptic(12);
+    const input = button.form && button.form.elements.title;
+    const title = input ? input.value.trim() : "";
+    window.location.assign(button.dataset.advanced + (title ? "?title=" + encodeURIComponent(title) : ""));
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    const button = event.target.closest && event.target.closest("[data-advanced]");
+    if (!button || !event.isPrimary || event.button > 0) return;
+    advancedFired = false;
+    clearTimeout(advanced && advanced.timer);
+    advanced = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      timer: setTimeout(() => openAdvanced(button), LONG_PRESS),
+    };
+  }, { passive: true });
+  document.addEventListener("pointermove", (event) => {
+    if (!advanced || event.pointerId !== advanced.id) return;
+    if (Math.hypot(event.clientX - advanced.x, event.clientY - advanced.y) > 10) {
+      clearTimeout(advanced.timer);
+      advanced = null;
+    }
+  }, { passive: true });
+  for (const type of ["pointerup", "pointercancel"]) {
+    document.addEventListener(type, () => {
+      if (advanced) clearTimeout(advanced.timer);
+      advanced = null;
+    });
+  }
+  // The click that ends the press must not also add the task.
+  document.addEventListener("click", (event) => {
+    if (advancedFired && event.target.closest && event.target.closest("[data-advanced]")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  document.addEventListener("contextmenu", (event) => {
+    const button = event.target.closest && event.target.closest("[data-advanced]");
+    if (!button) return;
+    event.preventDefault();
+    if (!advancedFired) openAdvanced(button);
+  });
+
   // A failed delete puts the swiped row back.
   document.addEventListener("htmx:afterRequest", (event) => {
     if (event.detail.successful) return;

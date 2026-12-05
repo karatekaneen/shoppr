@@ -771,6 +771,30 @@ select.input {
 .menu a:hover, .menu a:focus-visible { background: var(--surface-hover); }
 .menu form { margin: 0; display: flex; }
 
+/* Quick choices at the top of a task's menu: when and who. */
+.task-menu { min-width: 280px; }
+/* Rows after an open menu must not paint over it. */
+li:has(> .item [data-menu-open="true"]), li.item:has([data-menu-open="true"]) { position: relative; z-index: 6; }
+.quick-picks { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 8px; }
+.menu .quick-picks form { display: inline-flex; }
+.menu .quick-picks button.quick-pick {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  color: var(--text);
+}
+.menu .quick-picks button.quick-pick:has(.avatar) { padding-left: 6px; }
+.menu .quick-picks button.quick-pick:hover { background: var(--surface-hover); }
+.menu .quick-picks button.quick-pick[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); font-weight: 600; }
+.add-task-button { -webkit-touch-callout: none; user-select: none; }
+
 .todo-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .segmented {
   display: inline-flex;

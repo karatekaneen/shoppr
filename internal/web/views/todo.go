@@ -41,6 +41,8 @@ type TodoView struct {
 	// Empty reports whether the list has no open tasks at all, before filtering.
 	Empty bool
 	Now   time.Time
+	// Members can be assigned from a task's menu.
+	Members []store.Member
 }
 
 // TodoOverview is a to-do list on the start page.
@@ -63,6 +65,64 @@ type TaskPageView struct {
 	Task    store.Task
 	Members []store.Member
 	Log     []store.Completion
+	// New is set for the full form of a task that does not exist yet.
+	New bool
+}
+
+// taskFormAction is where the full task form posts: the list for a new task.
+func taskFormAction(v TaskPageView) string {
+	if v.New {
+		return TodoURL(v.List.ID, "tasks")
+	}
+	return TodoURL(v.List.ID, "tasks", v.Task.ID)
+}
+
+// firstName shortens a member's name for the quick choices in a menu.
+func firstName(name string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(name), " ")
+	return first
+}
+
+// QuickDay is a date offered in a task's menu.
+type QuickDay struct {
+	Key   string
+	Label string
+	Date  recur.Date
+}
+
+// QuickDays are the dates a task can be planned for from its menu: today,
+// tomorrow, the coming weekend and next week's Monday.
+func QuickDays(today recur.Date) []QuickDay {
+	weekday := int(today.Weekday()+6) % 7 // Monday is 0
+	weekend := today.AddDays(5 - weekday)
+	if weekday >= 5 {
+		weekend = today // already the weekend
+	}
+	return []QuickDay{
+		{"today", "Idag", today},
+		{"tomorrow", "Imorgon", today.AddDays(1)},
+		{"weekend", "I helgen", weekend},
+		{"nextweek", "Nästa vecka", today.AddDays(7 - weekday)},
+	}
+}
+
+// QuickDayByKey returns the date of a quick day by its key.
+func QuickDayByKey(today recur.Date, key string) (recur.Date, bool) {
+	for _, d := range QuickDays(today) {
+		if d.Key == key {
+			return d.Date, true
+		}
+	}
+	return recur.Date{}, false
+}
+
+// plannedDate is the date a quick day changes: the planned date, or the
+// deadline of a repeating task without one.
+func plannedDate(t store.Task) recur.Date {
+	if t.Repeats() && t.Planned.IsZero() {
+		return t.Deadline.Date
+	}
+	return t.Planned.Date
 }
 
 // tasksURL is the refreshed fragment of a list, keeping the filter.

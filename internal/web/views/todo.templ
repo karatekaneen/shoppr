@@ -67,7 +67,8 @@ templ TodoPage(page Page, v TodoView) {
 				/>
 				<kbd class="kbd-hint" aria-hidden="true" title="Tryck / för att lägga till">/</kbd>
 			</div>
-			<button class="btn primary icon" style="height: 40px; width: 40px" aria-label="Lägg till">
+			// Pressing and holding opens the full form, see static/app.js.
+			<button class="btn primary icon add-task-button" style="height: 40px; width: 40px" aria-label="Lägg till" title="Håll inne för fler val" data-advanced={ TodoURL(v.List.ID, "tasks", "new") }>
 				@icon("plus", 18)
 			</button>
 		</form>
@@ -143,9 +144,9 @@ templ Tasks(v TodoView) {
 				<ul class="rows card" data-task-list>
 					for i, t := range g.Tasks {
 						if v.Sort == store.SortManual {
-							@taskRow(t, today, true, upAfter(g.Tasks, i), downAfter(g.Tasks, i), v.Now)
+							@taskRow(t, today, true, upAfter(g.Tasks, i), downAfter(g.Tasks, i), v.Now, v.Members)
 						} else {
-							@taskRow(t, today, false, -1, -1, v.Now)
+							@taskRow(t, today, false, -1, -1, v.Now, v.Members)
 						}
 					}
 				</ul>
@@ -170,7 +171,7 @@ templ Tasks(v TodoView) {
 				</div>
 				<ul class="rows card">
 					for _, t := range v.Done {
-						@taskRow(t, today, false, -1, -1, v.Now)
+						@taskRow(t, today, false, -1, -1, v.Now, v.Members)
 					}
 				</ul>
 			</section>
@@ -182,7 +183,7 @@ templ Tasks(v TodoView) {
 				</summary>
 				<ul class="rows bordered-top">
 					for _, t := range v.Done {
-						@taskRow(t, today, false, -1, -1, v.Now)
+						@taskRow(t, today, false, -1, -1, v.Now, v.Members)
 					}
 				</ul>
 			</details>
@@ -193,7 +194,7 @@ templ Tasks(v TodoView) {
 // taskRow is a task with its completion circle, title, dates and menu. It
 // uses the same classes as shopping list items, so that swiping, optimistic
 // completion and offline queueing work the same way (static/app.js).
-templ taskRow(t store.Task, today recur.Date, manual bool, up, down int64, now time.Time) {
+templ taskRow(t store.Task, today recur.Date, manual bool, up, down int64, now time.Time, members []store.Member) {
 	{{ g := taskGroup(t, now, location(ctx)) }}
 	<li
 		class={ "item", "task", templ.KV("checked", t.Done()), templ.KV("overdue", !t.Done() && g == recur.Overdue) }
@@ -245,7 +246,7 @@ templ taskRow(t store.Task, today recur.Date, manual bool, up, down int64, now t
 			</span>
 		}
 		if !t.Done() {
-			@taskMenu(t, up, down)
+			@taskMenu(t, today, up, down, members)
 		}
 	</li>
 }
@@ -313,12 +314,47 @@ templ taskMeta(t store.Task, today recur.Date, withList bool) {
 // taskMenu holds the actions for an open task. In manual order it can also
 // move the task up or down: up and down name the task to place it after (0
 // for first), or -1 when it cannot move that way.
-templ taskMenu(t store.Task, up, down int64) {
+// taskMenu opens from the menu button or by pressing and holding the task.
+// It starts with the quick choices people make often: when to do the task
+// and who does it.
+templ taskMenu(t store.Task, today recur.Date, up, down int64, members []store.Member) {
 	<div class="item-menu" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false" :data-menu-open="open">
 		<button class="menu-button" @click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label={ "Mer för " + t.Title } title="Mer">
 			@icon("more", 16)
 		</button>
-		<div class="menu" role="menu" x-show="open" x-cloak x-transition:leave.opacity.duration.100ms>
+		<div class="menu task-menu" role="menu" x-show="open" x-cloak x-transition:leave.opacity.duration.100ms>
+			<div class="menu-label">Planera</div>
+			<div class="quick-picks" role="group" aria-label="Planera">
+				{{ current := plannedDate(t) }}
+				for _, d := range QuickDays(today) {
+					@quickPick(t, "plan", "day", d.Key, d.Date == current, d.Date.String()) {
+						{ d.Label }
+					}
+				}
+				if !current.IsZero() && !t.Repeats() {
+					@quickPick(t, "plan", "day", "none", false, "Ta bort det planerade datumet") {
+						@icon("x", 13)
+						<span class="sr-only">Inget datum</span>
+					}
+				}
+			</div>
+			if len(members) > 0 {
+				<div class="menu-label">Ansvarig</div>
+				<div class="quick-picks" role="group" aria-label="Ansvarig">
+					for _, m := range members {
+						@quickPick(t, "assign", "assignee", strconv.FormatInt(m.ID, 10), m.ID == t.AssigneeID, m.Name) {
+							@avatar(m.ID, m.Name)
+							{ firstName(m.Name) }
+						}
+					}
+					if t.AssigneeID != 0 {
+						@quickPick(t, "assign", "assignee", "0", false, "Ingen ansvarig") {
+							Ingen
+						}
+					}
+				</div>
+			}
+			<div class="menu-divider"></div>
 			<a role="menuitem" href={ templ.URL(TodoURL(t.ListID, "tasks", t.ID)) }>
 				@icon("edit", 15)
 				Ändra
@@ -343,6 +379,23 @@ templ taskMenu(t store.Task, up, down int64) {
 			</button>
 		</div>
 	</div>
+}
+
+// quickPick is one choice in a task's menu, posted as a single field.
+templ quickPick(t store.Task, action, field, value string, current bool, title string) {
+	<form
+		method="post"
+		action={ TodoURL(t.ListID, "tasks", t.ID, action) }
+		hx-post={ TodoURL(t.ListID, "tasks", t.ID, action) }
+		hx-target="#tasks"
+		hx-swap="outerHTML"
+		hx-sync="#tasks:replace"
+	>
+		<input type="hidden" name={ field } value={ value }/>
+		<button class="quick-pick" aria-pressed={ boolString(current) } title={ title }>
+			{ children... }
+		</button>
+	</form>
 }
 
 templ moveButton(t store.Task, after int64, iconName, label string) {
@@ -474,7 +527,7 @@ templ TaskPage(page Page, v TaskPageView) {
 		<form
 			class="card card-pad task-form"
 			method="post"
-			action={ TodoURL(v.List.ID, "tasks", v.Task.ID) }
+			action={ taskFormAction(v) }
 			x-data="{ repeat: $el.dataset.repeat, from: $el.dataset.from }"
 			data-repeat={ repeatUnit(v.Task) }
 			data-from={ repeatFrom(v.Task) }
@@ -568,7 +621,13 @@ templ TaskPage(page Page, v TaskPageView) {
 			}
 			<div class="field-row form-actions">
 				<a class="btn ghost" href={ templ.URL(TodoURL(v.List.ID)) }>Avbryt</a>
-				<button class="btn primary" style="flex: 1">Spara</button>
+				<button class="btn primary" style="flex: 1">
+					if v.New {
+						Lägg till
+					} else {
+						Spara
+					}
+				</button>
 			</div>
 		</form>
 		if len(v.Log) > 0 || v.Task.Done() {
@@ -595,6 +654,13 @@ templ TaskPage(page Page, v TaskPageView) {
 				</ul>
 			</section>
 		}
+		if !v.New {
+			@deleteTaskCard(v)
+		}
+	}
+}
+
+templ deleteTaskCard(v TaskPageView) {
 		<section class="stack">
 			<div class="card card-pad">
 				<form method="post" action={ TodoURL(v.List.ID, "tasks", v.Task.ID, "delete") } hx-confirm={ "Ta bort " + v.Task.Title + "?" }>
@@ -605,7 +671,6 @@ templ TaskPage(page Page, v TaskPageView) {
 				</form>
 			</div>
 		</section>
-	}
 }
 
 templ TodoSettingsPage(page Page, list store.TodoList) {

@@ -162,6 +162,29 @@ const ERIK = "demo-erik";
   await anna.waitForSelector("text=Försenat");
   await shot(anna, "15-todo");
 
+  // Pressing and holding a task opens its quick choices; only looked at.
+  await anna.click('.task:has-text("Boka däckbyte") .menu-button');
+  await anna.waitForSelector('.task:has-text("Boka däckbyte") .task-menu', { state: "visible" });
+  await anna.evaluate(() => {
+    const menu = document.querySelector(".task-menu:not([style*='display: none'])");
+    window.scrollTo(0, menu.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 24);
+  });
+  await shot(anna, "23-task-quick-choices");
+  await anna.keyboard.press("Escape");
+  await anna.goto(base + "/todos/1");
+
+  // Pressing and holding the add button opens the full form with the title.
+  await anna.fill(".add-task input[name=title]", "Boka tvättstugan");
+  const add = await anna.$(".add-task-button");
+  const box = await add.boundingBox();
+  await anna.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await anna.mouse.down();
+  await anna.waitForURL(/\/todos\/1\/tasks\/new/);
+  await anna.mouse.up();
+  await anna.waitForSelector("text=Upprepa");
+  await shot(anna, "24-new-task");
+  await anna.goto(base + "/todos/1");
+
   await anna.click('.task:has-text("Städa badrummet") a.task-main');
   await anna.waitForSelector("text=Upprepa");
   await shot(anna, "16-task");
