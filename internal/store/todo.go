@@ -16,13 +16,16 @@ type TodoList struct {
 	ID          int64
 	HouseholdID int64
 	Name        string
-	CreatedAt   time.Time
+	// Checklist keeps completed tasks under "Klart" until the list is reset,
+	// for lists that are used again and again, like a packing list.
+	Checklist bool
+	CreatedAt time.Time
 }
 
 // TodoLists returns the to-do lists of a household ordered by name.
 func (s *Store) TodoLists(ctx context.Context, householdID int64) ([]TodoList, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, household_id, name, created_at
+		SELECT id, household_id, name, checklist, created_at
 		FROM todo_lists
 		WHERE household_id = ?
 		ORDER BY name COLLATE NOCASE, id`, householdID)
@@ -49,7 +52,7 @@ func (s *Store) TodoList(ctx context.Context, householdID, listID int64) (TodoLi
 
 func todoList(ctx context.Context, q querier, householdID, listID int64) (TodoList, error) {
 	l, err := scanTodoList(q.QueryRowContext(ctx, `
-		SELECT id, household_id, name, created_at
+		SELECT id, household_id, name, checklist, created_at
 		FROM todo_lists
 		WHERE id = ? AND household_id = ?`, listID, householdID))
 	if err != nil {
@@ -63,7 +66,7 @@ func scanTodoList(row scanner) (TodoList, error) {
 		l       TodoList
 		created int64
 	)
-	if err := row.Scan(&l.ID, &l.HouseholdID, &l.Name, &created); err != nil {
+	if err := row.Scan(&l.ID, &l.HouseholdID, &l.Name, &l.Checklist, &created); err != nil {
 		return TodoList{}, err
 	}
 	l.CreatedAt = fromUnix(created)
@@ -118,6 +121,32 @@ func (s *Store) RenameTodoList(ctx context.Context, householdID, listID int64, n
 func (s *Store) DeleteTodoList(ctx context.Context, householdID, listID int64) error {
 	return requireAffected(s.db.ExecContext(ctx,
 		`DELETE FROM todo_lists WHERE id = ? AND household_id = ?`, listID, householdID))
+}
+
+// SetChecklist makes a to-do list a checklist, or an ordinary list again.
+func (s *Store) SetChecklist(ctx context.Context, householdID, listID int64, checklist bool) error {
+	return requireAffected(s.db.ExecContext(ctx,
+		`UPDATE todo_lists SET checklist = ? WHERE id = ? AND household_id = ?`, checklist, listID, householdID))
+}
+
+// ResetTodoList unchecks every completed one-off task of a list, so that a
+// checklist can be used again. The log of who did what is kept, and each
+// task's occurrence counter stays where it is, so that a completion replayed
+// from before the reset does nothing. It returns how many tasks were reset.
+func (s *Store) ResetTodoList(ctx context.Context, householdID, listID int64) (int, error) {
+	if _, err := s.TodoList(ctx, householdID, listID); err != nil {
+		return 0, err
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE tasks SET done_at = NULL
+		WHERE todo_list_id = ? AND done_at IS NOT NULL
+			AND todo_list_id IN (SELECT id FROM todo_lists WHERE household_id = ?)`,
+		listID, householdID)
+	if err != nil {
+		return 0, fmt.Errorf("reset to-do list: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 // TodoSort is how a user sorts a to-do list.
@@ -630,7 +659,9 @@ func (s *Store) UncompleteTask(ctx context.Context, householdID, listID, taskID 
 		if err != nil {
 			return err
 		}
-		if t.Occurrence != n+1 {
+		// A one-off task that is open again, e.g. after its list was reset,
+		// has nothing to undo.
+		if t.Occurrence != n+1 || (t.Rule == nil && !t.Done()) {
 			return nil
 		}
 		var (

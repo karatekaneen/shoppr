@@ -211,6 +211,13 @@ func seedTodos(ctx context.Context, st *store.Store, householdID, anna, erik int
 	if err != nil {
 		return err
 	}
+	packing, err := st.CreateTodoList(ctx, householdID, "Packlista bebis")
+	if err != nil {
+		return err
+	}
+	if err := st.SetChecklist(ctx, householdID, packing.ID, true); err != nil {
+		return err
+	}
 	tasks := []struct {
 		list   int64
 		input  store.TaskInput
@@ -235,6 +242,13 @@ func seedTodos(ctx context.Context, st *store.Store, householdID, anna, erik int
 		{garden.ID, store.TaskInput{Title: "Kratta löv", AssigneeID: erik, Planned: on(2), Deadline: none}, 0},
 		{garden.ID, store.TaskInput{Title: "Klipp häcken", Planned: none, Deadline: on(12)}, 0},
 		{garden.ID, store.TaskInput{Title: "Rensa ogräs", Planned: on(5), Deadline: none, Rule: every(recur.Weekly, 2, recur.FromSchedule)}, 0},
+		{packing.ID, store.TaskInput{Title: "Blöjor och våtservetter", Planned: none, Deadline: none}, anna},
+		{packing.ID, store.TaskInput{Title: "Skötunderlägg", Planned: none, Deadline: none}, anna},
+		{packing.ID, store.TaskInput{Title: "Extra body och byxor", Planned: none, Deadline: none}, erik},
+		{packing.ID, store.TaskInput{Title: "Nappar", Planned: none, Deadline: none}, 0},
+		{packing.ID, store.TaskInput{Title: "Gosedjuret", Note: "Den blå kaninen, inte björnen.", Planned: none, Deadline: none}, 0},
+		{packing.ID, store.TaskInput{Title: "Mellanmål och vatten", Planned: none, Deadline: none}, 0},
+		{packing.ID, store.TaskInput{Title: "Solhatt", Planned: none, Deadline: none}, 0},
 	}
 	for _, t := range tasks {
 		*now = now.Add(time.Minute)

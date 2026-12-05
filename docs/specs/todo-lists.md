@@ -53,6 +53,21 @@ Out of scope:
 - Links to shopping lists.
 - Several assignees on one task.
 
+## Checklists
+
+Added after the first version. Some lists are used again and again, e.g.
+"Packlista bebis", where the same things are packed every time.
+
+- A to-do list can be made a **checklist** in its settings (migration
+  `0005_checklists.sql` adds `todo_lists.checklist`).
+- On a checklist, completed one-off tasks stay under "Klart" without the
+  7-day limit, shown open rather than collapsed.
+- "Avbocka alla" (`POST /todos/{todo}/reset`, after a confirmation) unchecks
+  every completed one-off task of the list. Repeating tasks are not touched.
+- The completion log is kept, and each task's occurrence counter stays where
+  it is, so a completion or an undo queued offline before the reset does
+  nothing afterwards.
+
 ## Dates and times
 
 Planned dates and deadlines are **calendar dates**, not instants. "Clean the

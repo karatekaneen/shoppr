@@ -688,6 +688,8 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 		{"POST", "/todos/1/sort"},
 		{"GET", "/todos/1/settings"},
 		{"POST", "/todos/1/rename"},
+		{"POST", "/todos/1/checklist"},
+		{"POST", "/todos/1/reset"},
 		{"POST", "/todos/1/delete"},
 	}
 	form := url.Values{"name": {"Intrång"}, "title": {"Intrång"}, "user": {"3"}, "cost": {"1"}, "quantity": {"1"}, "sort": {"manual"}}

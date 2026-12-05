@@ -35,7 +35,8 @@ type TodoView struct {
 	Mine bool
 	// Groups are the open tasks: by date, or a single group in manual order.
 	Groups []TaskGroup
-	// Done are one-off tasks completed during the last week.
+	// Done are one-off tasks completed during the last week, or all of them
+	// on a checklist.
 	Done []store.Task
 	// Empty reports whether the list has no open tasks at all, before filtering.
 	Empty bool

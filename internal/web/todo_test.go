@@ -37,7 +37,7 @@ func TestTodoFlow(t *testing.T) {
 	resp := app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Ring rörmokaren"}})
 	is.Equal(resp.status, http.StatusOK)
 	is.True(strings.Contains(resp.body, `<span class="name">Ring rörmokaren</span>`))
-	is.True(strings.Contains(resp.body, "Utan datum"))
+	is.True(strings.Contains(resp.body, ">Att göra<")) // only undated tasks: no need to say so
 	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/done/0"`))
 
 	// The edit page sets a note, dates, a time and the assignee.
@@ -224,4 +224,34 @@ func TestEventsAreSentWhenATodoListChanges(t *testing.T) {
 
 	anna.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Städa"}})
 	is.True(readUntil("event: change"))
+}
+
+func TestChecklist(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	for _, title := range []string{"Blöjor", "Nappar"} {
+		app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {title}})
+	}
+	app.htmx(http.MethodPost, "/todos/1/tasks/1/done/0", nil)
+
+	// An ordinary list has no reset button.
+	page := app.get("/todos/1").body
+	is.True(!strings.Contains(page, "Avbocka alla"))
+	is.True(strings.Contains(app.get("/todos/1/settings").body, "Gör till checklista"))
+
+	resp := app.post("/todos/1/checklist", url.Values{"checklist": {"1"}})
+	is.Equal(resp.header.Get("Location"), "/todos/1/settings")
+	is.True(strings.Contains(app.get("/todos/1/settings").body, "Gör till vanlig lista"))
+	page = app.get("/todos/1").body
+	is.True(strings.Contains(page, `hx-post="/todos/1/reset"`))
+
+	resp = app.htmx(http.MethodPost, "/todos/1/reset", nil)
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "1 uppgift avbockad"))
+	is.True(!strings.Contains(resp.body, `class="item task checked"`))
+	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/done/1"`)) // the next round
+
+	// Turning it off makes the list ordinary again.
+	app.post("/todos/1/checklist", nil)
+	is.True(!strings.Contains(app.get("/todos/1").body, "Avbocka alla"))
 }

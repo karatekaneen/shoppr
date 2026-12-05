@@ -67,11 +67,21 @@ are in English.
   <tr>
     <th>Editing a task</th>
     <th>Manual order</th>
-    <th></th>
+    <th>Checklist</th>
   </tr>
   <tr>
     <td width="33%"><img src="docs/screenshots/16-task.png" alt="A task with a planned date, a deadline, an assignee and a weekly repeat rule"></td>
     <td width="33%"><img src="docs/screenshots/17-todo-manual.png" alt="A to-do list in the household's own order, with drag handles"></td>
+    <td width="33%"><img src="docs/screenshots/18-checklist.png" alt="A packing list where packed things stay under Klart until Avbocka alla"></td>
+  </tr>
+  <tr>
+    <th>To-do list settings</th>
+    <th></th>
+    <th></th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/19-todo-settings.png" alt="Settings of a to-do list: name, checklist and delete"></td>
+    <td width="33%"></td>
     <td width="33%"></td>
   </tr>
 </table>
@@ -143,6 +153,10 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
   The start page lists the user's overdue tasks and today's tasks across all
   households, under *Att göra idag*. Completed one-off tasks stay under
   *Klart* for 7 days and can be undone.
+- **Checklists.** A to-do list that is used again and again, like a packing
+  list, can be made a checklist in its settings. Its completed tasks then stay
+  under *Klart* until someone presses *Avbocka alla*, which unchecks them all
+  for the next time.
 - **Repeating tasks** every N days, weeks or months, on chosen weekdays, or on
   a day of the month (or its last day), counted either from the schedule or
   from when the task was done. A repeating task has one open occurrence;
@@ -245,7 +259,8 @@ erDiagram
   next one. `cost` is in öre and optional.
 - **items:** something to buy on a trip; checked items record when.
 - **sessions:** SHA-256 hashes of session tokens, never the tokens themselves.
-- **todo_lists:** a household's to-do list.
+- **todo_lists:** a household's to-do list. `checklist` keeps completed tasks
+  until the list is reset.
 - **tasks:** a task with its open occurrence. `planned_*` and `deadline_*`
   hold the dates, `repeat_*` the rule, `scheduled_date` the date the rule
   gave the open occurrence before any move, `deadline_offset` the days from

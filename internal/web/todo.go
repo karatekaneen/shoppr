@@ -90,7 +90,11 @@ func (s *Server) loadTodoView(r *http.Request, u store.User, l store.TodoList) (
 	if err != nil {
 		return views.TodoView{}, err
 	}
-	tasks, err := s.store.Tasks(ctx, l.HouseholdID, l.ID, now.Add(-doneShownFor))
+	doneSince := now.Add(-doneShownFor)
+	if l.Checklist {
+		doneSince = time.Time{} // completed tasks stay until the list is reset
+	}
+	tasks, err := s.store.Tasks(ctx, l.HouseholdID, l.ID, doneSince)
 	if err != nil {
 		return views.TodoView{}, err
 	}
@@ -117,6 +121,10 @@ func (s *Server) loadTodoView(r *http.Request, u store.User, l store.TodoList) (
 		return v, nil
 	}
 	v.Groups = groupByDate(open, now, s.cfg.Location)
+	if len(v.Groups) == 1 && v.Groups[0].Group == recur.Undated {
+		// Without any dates, e.g. on a packing list, "Utan datum" says nothing.
+		v.Groups[0].Label = "Att göra"
+	}
 	return v, nil
 }
 
@@ -446,6 +454,37 @@ func (s *Server) todoSettingsPage(w http.ResponseWriter, r *http.Request, u stor
 		return err
 	}
 	return s.render(w, r, http.StatusOK, views.TodoSettingsPage(s.listPage(u, h, "Inställningar för "+l.Name), l))
+}
+
+// setChecklist makes the list a checklist, or an ordinary list again.
+func (s *Server) setChecklist(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, _, err := s.todoFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	if err := s.store.SetChecklist(r.Context(), l.HouseholdID, l.ID, r.FormValue("checklist") == "1"); err != nil {
+		return err
+	}
+	s.events.publish(todoTopic(l.ID))
+	redirect(w, r, todoURL(l.ID)+"/settings")
+	return nil
+}
+
+// resetTodoList unchecks every completed task, e.g. to pack again.
+func (s *Server) resetTodoList(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, _, err := s.todoFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	n, err := s.store.ResetTodoList(r.Context(), l.HouseholdID, l.ID)
+	if err != nil {
+		return err
+	}
+	var toast templ.Component
+	if n > 0 {
+		toast = views.Toast(views.TodoReset(n))
+	}
+	return s.renderTasks(w, r, u, l, toast)
 }
 
 func (s *Server) renameTodoList(w http.ResponseWriter, r *http.Request, u store.User) error {

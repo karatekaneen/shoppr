@@ -144,6 +144,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /todos/{todo}/sort", s.authed(s.setTodoSort))
 	mux.Handle("GET /todos/{todo}/settings", s.authed(s.todoSettingsPage))
 	mux.Handle("POST /todos/{todo}/rename", s.authed(s.renameTodoList))
+	mux.Handle("POST /todos/{todo}/checklist", s.authed(s.setChecklist))
+	mux.Handle("POST /todos/{todo}/reset", s.authed(s.resetTodoList))
 	mux.Handle("POST /todos/{todo}/delete", s.authed(s.deleteTodoList))
 	mux.Handle("/", s.handle(func(http.ResponseWriter, *http.Request) error { return store.ErrNotFound }))
 

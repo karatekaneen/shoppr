@@ -157,6 +157,14 @@ const ERIK = "demo-erik";
   await erik.waitForSelector(".drag-handle");
   await shot(erik, "17-todo-manual");
 
+  await anna.goto(base + "/todos/3");
+  await anna.waitForSelector("text=Avbocka alla");
+  await shot(anna, "18-checklist");
+
+  await anna.goto(base + "/todos/3/settings");
+  await anna.waitForSelector("text=Gör till vanlig lista");
+  await shot(anna, "19-todo-settings");
+
   const dark = await phone(ANNA, { colorScheme: "dark" });
   await dark.goto(base + "/lists/1");
   await dark.waitForSelector(".badge.live");

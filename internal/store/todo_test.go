@@ -377,3 +377,60 @@ func TestTasksStayInTheirHousehold(t *testing.T) {
 	is.Equal(len(open), 0)
 	is.Equal(getTask(t, s, l.ID, id).Title, "Hemligt")
 }
+
+func TestResetChecklist(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	l := newTodoList(t, s)
+	is.True(!l.Checklist)
+	is.NoErr(s.SetChecklist(ctx(t), hh, l.ID, true))
+	l, err := s.TodoList(ctx(t), hh, l.ID)
+	is.NoErr(err)
+	is.True(l.Checklist)
+
+	today := day(t, "2026-12-05")
+	var ids []int64
+	for _, title := range []string{"Blöjor", "Nappar", "Extra body"} {
+		id, err := s.CreateTask(ctx(t), hh, l.ID, 1, store.TaskInput{Title: title})
+		is.NoErr(err)
+		ids = append(ids, id)
+	}
+	repeating, err := s.CreateTask(ctx(t), hh, l.ID, 1, store.TaskInput{
+		Title: "Tvätta skötväskan", Planned: on(t, "2026-12-05"), Rule: &recur.Rule{Unit: recur.Monthly, Every: 1, From: recur.FromSchedule},
+	})
+	is.NoErr(err)
+	for _, id := range ids[:2] {
+		_, err := s.CompleteTask(ctx(t), hh, l.ID, id, 0, 1, today)
+		is.NoErr(err)
+	}
+	_, err = s.CompleteTask(ctx(t), hh, l.ID, repeating, 0, 1, today)
+	is.NoErr(err)
+
+	n, err := s.ResetTodoList(ctx(t), hh, l.ID)
+	is.NoErr(err)
+	is.Equal(n, 2) // only the completed one-off tasks
+	for _, id := range ids {
+		is.True(!getTask(t, s, l.ID, id).Done())
+	}
+	is.Equal(getTask(t, s, l.ID, repeating).Planned.Date, day(t, "2027-01-05"))
+	log, err := s.Completions(ctx(t), hh, l.ID, ids[0])
+	is.NoErr(err)
+	is.Equal(len(log), 1) // the log is kept
+
+	// Completions and undos replayed from before the reset change nothing.
+	changed, err := s.CompleteTask(ctx(t), hh, l.ID, ids[0], 0, 1, today)
+	is.NoErr(err)
+	is.True(!changed)
+	changed, err = s.UncompleteTask(ctx(t), hh, l.ID, ids[0], 0)
+	is.NoErr(err)
+	is.True(!changed)
+	// The next round works as usual.
+	changed, err = s.CompleteTask(ctx(t), hh, l.ID, ids[0], 1, 1, today)
+	is.NoErr(err)
+	is.True(changed)
+
+	// Lists of other households cannot be reset.
+	_, err = s.ResetTodoList(ctx(t), hh+1, l.ID)
+	is.Equal(err, store.ErrNotFound)
+	is.Equal(s.SetChecklist(ctx(t), hh+1, l.ID, false), store.ErrNotFound)
+}

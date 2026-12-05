@@ -151,7 +151,30 @@ templ Tasks(v TodoView) {
 				</ul>
 			</section>
 		}
-		if len(v.Done) > 0 {
+		if v.List.Checklist && len(v.Done) > 0 {
+			<section class="stack">
+				<div class="group-label">
+					<span>Klart <span class="faint num">{ strconv.Itoa(len(v.Done)) }</span></span>
+					<form
+						hx-post={ TodoURL(v.List.ID, "reset") }
+						hx-target="#tasks"
+						hx-swap="outerHTML"
+						hx-sync="#tasks:replace"
+						hx-confirm="Bocka av alla klara uppgifter så att listan kan användas igen?"
+					>
+						<button class="link-quiet">
+							@icon("undo", 14)
+							Avbocka alla
+						</button>
+					</form>
+				</div>
+				<ul class="rows card">
+					for _, t := range v.Done {
+						@taskRow(t, today, false, -1, -1, v.Now)
+					}
+				</ul>
+			</section>
+		} else if len(v.Done) > 0 {
 			<details class="card all-items done-tasks">
 				<summary>
 					<span>Klart <span class="faint num">{ strconv.Itoa(len(v.Done)) }</span></span>
@@ -359,6 +382,17 @@ templ TaskDone(v TodoToast) {
 	</button>
 }
 
+// TodoReset is the toast after unchecking every task of a checklist.
+templ TodoReset(n int) {
+	<span>
+		if n == 1 {
+			1 uppgift avbockad
+		} else {
+			{ strconv.Itoa(n) } uppgifter avbockade
+		}
+	</span>
+}
+
 // TaskDeleted is the toast after deleting a task. Undoing creates the task
 // again from its fields through the normal add route.
 templ TaskDeleted(t store.Task) {
@@ -550,6 +584,27 @@ templ TodoSettingsPage(page Page, list store.TodoList) {
 				<input class="input" id="list-name" name="name" value={ list.Name } required maxlength="100"/>
 				<button class="btn">Spara</button>
 			</form>
+		</section>
+		<section class="stack">
+			<div class="group-label">Checklista</div>
+			<div class="card card-pad">
+				if list.Checklist {
+					<p class="muted">Listan är en checklista. Klara uppgifter ligger kvar under Klart tills du väljer Avbocka alla, så att samma saker kan bockas av nästa gång.</p>
+				} else {
+					<p class="muted">Gör listan till en checklista om ni använder den om och om igen, som en packlista. Klara uppgifter ligger då kvar under Klart, och Avbocka alla gör listan redo igen.</p>
+				}
+				<form method="post" action={ TodoURL(list.ID, "checklist") }>
+					if list.Checklist {
+						<button class="btn">Gör till vanlig lista</button>
+					} else {
+						<input type="hidden" name="checklist" value="1"/>
+						<button class="btn">
+							@icon("todo", 15)
+							Gör till checklista
+						</button>
+					}
+				</form>
+			</div>
 		</section>
 		<section class="stack">
 			<div class="group-label">Ta bort</div>
