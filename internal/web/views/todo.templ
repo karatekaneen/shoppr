@@ -237,7 +237,7 @@ templ taskRow(t store.Task, today recur.Date, manual bool, up, down int64, now t
 		</button>
 		<a class="task-main" href={ templ.URL(TodoURL(t.ListID, "tasks", t.ID)) }>
 			<span class="name">{ t.Title }</span>
-			@taskMeta(t, today, false, false)
+			@taskMeta(t, today, false)
 		</a>
 		if t.AssigneeName != "" {
 			<span class="task-assignee">
@@ -258,16 +258,17 @@ func checkLabel(t store.Task) string {
 }
 
 // taskMeta is the line of dates, repetition and note under a task's title.
-templ taskMeta(t store.Task, today recur.Date, withList, withHousehold bool) {
+templ taskMeta(t store.Task, today recur.Date, withList bool) {
 	{{ planned, deadline := whenLabel(today, t.Planned), whenLabel(today, t.Deadline) }}
-	if withList || planned != "" || deadline != "" || t.Repeats() || t.Note != "" || t.Done() {
+	if withList || planned != "" || deadline != "" || t.Repeats() || t.Note != "" || t.Done() || t.ShoppingListName != "" {
 		<span class="task-meta">
 			if withList {
+				<span>{ t.ListName }</span>
+			}
+			if t.ShoppingListName != "" && !t.Done() {
 				<span>
-					{ t.ListName }
-					if withHousehold {
-						· { t.HouseholdName }
-					}
+					@icon("cart", 12)
+					{ t.ShoppingListName }
 				</span>
 			}
 			if t.Done() {
@@ -382,6 +383,19 @@ templ TaskDone(v TodoToast) {
 	</button>
 }
 
+// ShoppingTaskAdded is the toast after adding "Handla på" from a shopping
+// list, with a link to the task.
+templ ShoppingTaskAdded(todo store.TodoList, t store.Task, created bool) {
+	<span>
+		if created {
+			<strong>{ t.Title }</strong> tillagd i { todo.Name }
+		} else {
+			<strong>{ t.Title }</strong> finns redan i { todo.Name }
+		}
+	</span>
+	<a class="btn" href={ templ.URL(TodoURL(todo.ID, "tasks", t.ID)) }>Öppna</a>
+}
+
 // TodoReset is the toast after unchecking every task of a checklist.
 templ TodoReset(n int) {
 	<span>
@@ -439,6 +453,24 @@ templ taskHiddenFields(t store.Task) {
 
 templ TaskPage(page Page, v TaskPageView) {
 	@todoShell(page, v.List, TodoTabTasks) {
+		if v.Task.ShoppingListID != 0 {
+			<ul class="rows card">
+				<li>
+					<a class="row" href={ templ.URL(ListURL(v.Task.ShoppingListID)) }>
+						<span class="list-icon">
+							@icon("cart", 16)
+						</span>
+						<span class="row-main">
+							<span class="row-title">{ v.Task.ShoppingListName }</span>
+							<span class="row-sub">Öppna inköpslistan</span>
+						</span>
+						<span class="row-end">
+							@icon("chevron-right", 16)
+						</span>
+					</a>
+				</li>
+			</ul>
+		}
 		<form
 			class="card card-pad task-form"
 			method="post"
@@ -649,7 +681,7 @@ templ MyTasks(v MyTasksView) {
 						</button>
 						<a class="task-main" href={ templ.URL(TodoURL(t.ListID, "tasks", t.ID)) }>
 							<span class="name">{ t.Title }</span>
-							@taskMeta(t, today, true, v.ShowHousehold)
+							@taskMeta(t, today, true)
 						</a>
 						<span class="task-when-end">
 							if g == recur.Overdue {

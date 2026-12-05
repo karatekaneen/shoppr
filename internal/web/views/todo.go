@@ -55,8 +55,6 @@ type TodoOverview struct {
 type MyTasksView struct {
 	Tasks []store.Task
 	Now   time.Time
-	// ShowHousehold names each task's household too, for users in several.
-	ShowHousehold bool
 }
 
 // TaskPageView is the data of a task's edit page.

@@ -84,6 +84,16 @@ func seed(ctx context.Context, path string) error {
 	if err := st.Invite(ctx, lisa.ID, cabin.ID, anna.ID); err != nil {
 		return err
 	}
+	// A second household of Anna's, to switch to from the account menu.
+	allotment, err := st.CreateHousehold(ctx, anna.ID, "Kolonilotten")
+	if err != nil {
+		return err
+	}
+	for _, u := range []int64{anna.ID, erik.ID} {
+		if err := st.SelectHousehold(ctx, u, home.ID); err != nil {
+			return err
+		}
+	}
 
 	ica, err := st.CreateList(ctx, home.ID, "ICA Kvantum")
 	if err != nil {
@@ -188,12 +198,16 @@ func seed(ctx context.Context, path string) error {
 			return err
 		}
 	}
-	return seedTodos(ctx, st, home.ID, anna.ID, erik.ID, loc, &now)
+	// Created last, so that the demo lists of Hemmet keep their ids.
+	if _, err := st.CreateList(ctx, allotment.ID, "Plantskolan"); err != nil {
+		return err
+	}
+	return seedTodos(ctx, st, home.ID, lidl.ID, anna.ID, erik.ID, loc, &now)
 }
 
 // seedTodos adds to-do lists with tasks that are overdue, due today,
 // upcoming, repeating, undated and recently done.
-func seedTodos(ctx context.Context, st *store.Store, householdID, anna, erik int64, loc *time.Location, now *time.Time) error {
+func seedTodos(ctx context.Context, st *store.Store, householdID, lidl, anna, erik int64, loc *time.Location, now *time.Time) error {
 	*now = time.Now().Add(-26 * time.Hour)
 	today := recur.Today(time.Now(), loc)
 	on := func(days int) recur.When { return recur.NewWhen(today.AddDays(days)) }
@@ -249,6 +263,16 @@ func seedTodos(ctx context.Context, st *store.Store, householdID, anna, erik int
 		{packing.ID, store.TaskInput{Title: "Gosedjuret", Note: "Den blå kaninen, inte björnen.", Planned: none, Deadline: none}, 0},
 		{packing.ID, store.TaskInput{Title: "Mellanmål och vatten", Planned: none, Deadline: none}, 0},
 		{packing.ID, store.TaskInput{Title: "Solhatt", Planned: none, Deadline: none}, 0},
+	}
+	// "Handla på Lidl", made from the shopping list and then planned.
+	shopping, _, err := st.ShoppingTask(ctx, householdID, hemmet.ID, lidl, erik)
+	if err != nil {
+		return err
+	}
+	if err := st.UpdateTask(ctx, householdID, hemmet.ID, shopping, store.TaskInput{
+		Title: "Handla på Lidl", AssigneeID: erik, Planned: on(2), Deadline: none,
+	}); err != nil {
+		return err
 	}
 	for _, t := range tasks {
 		*now = now.Add(time.Minute)

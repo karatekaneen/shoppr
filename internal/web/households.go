@@ -22,11 +22,51 @@ func (s *Server) householdFromPath(r *http.Request, u store.User) (store.Househo
 }
 
 func (s *Server) createHousehold(w http.ResponseWriter, r *http.Request, u store.User) error {
-	if _, err := s.store.CreateHousehold(r.Context(), u.ID, r.FormValue("name")); err != nil {
+	h, err := s.store.CreateHousehold(r.Context(), u.ID, r.FormValue("name"))
+	if err != nil {
+		return err
+	}
+	return s.selectAndGoHome(w, r, u, h.ID)
+}
+
+// selectAndGoHome makes a household the current one and shows it.
+func (s *Server) selectAndGoHome(w http.ResponseWriter, r *http.Request, u store.User, householdID int64) error {
+	if err := s.store.SelectHousehold(r.Context(), u.ID, householdID); err != nil {
 		return err
 	}
 	redirect(w, r, "/")
 	return nil
+}
+
+// householdsPage lists the user's households, with invitations, a form for a
+// new household and the archived households the user can restore.
+func (s *Server) householdsPage(w http.ResponseWriter, r *http.Request, u store.User) error {
+	ctx := r.Context()
+	var (
+		v   views.HouseholdsView
+		err error
+	)
+	if v.Invitations, err = s.store.PendingInvitations(ctx, u.ID); err != nil {
+		return err
+	}
+	if v.Households, err = s.store.Households(ctx, u.ID); err != nil {
+		return err
+	}
+	if v.Archived, err = s.store.ArchivedHouseholds(ctx, u.ID); err != nil {
+		return err
+	}
+	page := s.page(r, u, "Hushåll")
+	v.Current = page.Current
+	return s.render(w, r, http.StatusOK, views.HouseholdsPage(page, v))
+}
+
+// selectHousehold switches the start page to another household.
+func (s *Server) selectHousehold(w http.ResponseWriter, r *http.Request, u store.User) error {
+	h, err := s.householdFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	return s.selectAndGoHome(w, r, u, h.ID)
 }
 
 func (s *Server) householdPage(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -59,7 +99,7 @@ func (s *Server) householdPage(w http.ResponseWriter, r *http.Request, u store.U
 	invitable := slices.DeleteFunc(users, func(other store.User) bool { return taken[other.ID] })
 
 	view := views.HouseholdView{Household: h, Members: members, Invitations: invitations, Invitable: invitable}
-	return s.render(w, r, http.StatusOK, views.HouseholdPage(s.page(u, h.Name), view))
+	return s.render(w, r, http.StatusOK, views.HouseholdPage(s.page(r, u, h.Name), view))
 }
 
 func (s *Server) renameHousehold(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -98,8 +138,7 @@ func (s *Server) restoreHousehold(w http.ResponseWriter, r *http.Request, u stor
 		return err
 	}
 	s.log.InfoContext(r.Context(), "household restored", "household_id", id, "user_id", u.ID)
-	redirect(w, r, "/")
-	return nil
+	return s.selectAndGoHome(w, r, u, id)
 }
 
 func (s *Server) createList(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -172,11 +211,11 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request, u stor
 	if err != nil {
 		return err
 	}
-	if _, err := s.store.AcceptInvitation(r.Context(), u.ID, id); err != nil {
+	householdID, err := s.store.AcceptInvitation(r.Context(), u.ID, id)
+	if err != nil {
 		return err
 	}
-	redirect(w, r, "/")
-	return nil
+	return s.selectAndGoHome(w, r, u, householdID)
 }
 
 func (s *Server) declineInvitation(w http.ResponseWriter, r *http.Request, u store.User) error {

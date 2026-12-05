@@ -151,6 +151,40 @@ func household(ctx context.Context, q querier, userID, householdID int64, includ
 	return h, nil
 }
 
+// CurrentHousehold returns the household the user last chose, or, when that
+// is gone, their first active household. A user without households gets
+// ErrNotFound.
+func (s *Store) CurrentHousehold(ctx context.Context, userID int64) (Household, error) {
+	var id sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT current_household_id FROM users WHERE id = ?`, userID).Scan(&id)
+	if err != nil {
+		return Household{}, notFound(err)
+	}
+	if id.Valid {
+		h, err := s.Household(ctx, userID, id.Int64)
+		if !errors.Is(err, ErrNotFound) {
+			return h, err
+		}
+	}
+	households, err := s.Households(ctx, userID)
+	if err != nil {
+		return Household{}, err
+	}
+	if len(households) == 0 {
+		return Household{}, ErrNotFound
+	}
+	return households[0], nil
+}
+
+// SelectHousehold makes a household the user's current one.
+func (s *Store) SelectHousehold(ctx context.Context, userID, householdID int64) error {
+	if _, err := s.Household(ctx, userID, householdID); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET current_household_id = ? WHERE id = ?`, householdID, userID)
+	return err
+}
+
 // RenameHousehold changes the name of a household. Any member may do this.
 func (s *Store) RenameHousehold(ctx context.Context, userID, householdID int64, name string) error {
 	name, err := validName(name)

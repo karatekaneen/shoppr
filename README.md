@@ -76,11 +76,21 @@ are in English.
   </tr>
   <tr>
     <th>To-do list settings</th>
+    <th>Switching household</th>
+    <th>Handla på, from a shopping list</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/19-todo-settings.png" alt="Settings of a to-do list: name, checklist and delete"></td>
+    <td width="33%"><img src="docs/screenshots/20-account-menu.png" alt="The account menu opened from the avatar, with the user's households"></td>
+    <td width="33%"><img src="docs/screenshots/21-shopping-task.png" alt="The menu that adds Handla på ICA Kvantum to a to-do list"></td>
+  </tr>
+  <tr>
+    <th>Households</th>
     <th></th>
     <th></th>
   </tr>
   <tr>
-    <td width="33%"><img src="docs/screenshots/19-todo-settings.png" alt="Settings of a to-do list: name, checklist and delete"></td>
+    <td width="33%"><img src="docs/screenshots/22-households.png" alt="The households page with invitations, the user's households and a form for a new one"></td>
     <td width="33%"></td>
     <td width="33%"></td>
   </tr>
@@ -107,7 +117,10 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
 ## Features
 
 - **Households.** A user can belong to several households, each with its own
-  lists. Members invite other users, who accept or decline. The owner can
+  lists. The start page shows one household at a time; the avatar opens a
+  menu that switches between them, leads to the members and to the
+  households page, where new households are created and archived ones
+  restored. Members invite other users, who accept or decline. The owner can
   archive (soft delete) and restore a household.
 - **Lists and staples.** Each list has staples, things that should always be
   at home, shown as quick picks while writing the list. They are never added
@@ -157,6 +170,9 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
   list, can be made a checklist in its settings. Its completed tasks then stay
   under *Klart* until someone presses *Avbocka alla*, which unchecks them all
   for the next time.
+- **Handla på.** From a shopping list that is being written, *Uppgift* adds
+  "Handla på ICA" to a to-do list of the household. The task links back to
+  the list, and while it is open, asking again does not add another.
 - **Repeating tasks** every N days, weeks or months, on chosen weekdays, or on
   a day of the month (or its last day), counted either from the schedule or
   from when the task was done. A repeating task has one open occurrence;
@@ -246,8 +262,12 @@ erDiagram
     users ||--o{ task_completions : "done by"
     users ||--o{ todo_list_prefs : chooses
     todo_lists ||--o{ todo_list_prefs : "sorted by"
+    lists ||--o{ tasks : "Handla på"
 ```
 
+- **users:** everyone who has signed in. `current_household_id` is the
+  household the start page shows; when it is gone, the first active one is
+  shown instead.
 - **households:** the tenants. `archived_at` marks a soft delete.
 - **household_members:** who belongs to which household, with the role
   `owner` or `member`.
@@ -266,6 +286,7 @@ erDiagram
   gave the open occurrence before any move, `deadline_offset` the days from
   it to the deadline, `occurrence` a counter of completions and `position`
   the household's manual order. `done_at` marks a completed one-off task.
+  `shopping_list_id` links a "Handla på" task to its shopping list.
 - **task_completions:** the log, one row per completed occurrence
   (`UNIQUE (task_id, occurrence)`), with the dates before completing so that
   it can be undone.

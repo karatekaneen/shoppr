@@ -213,9 +213,13 @@ type Task struct {
 	LastDoneAt time.Time
 	LastDoneBy string
 
+	// ShoppingListID and ShoppingListName name the shopping list a
+	// "Handla på" task was made from, if any.
+	ShoppingListID   int64
+	ShoppingListName string
+
 	// Set by AssignedTasks only.
-	ListName      string
-	HouseholdName string
+	ListName string
 
 	deadlineOffset sql.NullInt64
 }
@@ -239,7 +243,8 @@ const taskColumns = `t.id, t.todo_list_id, t.title, t.note, COALESCE(t.assignee_
 	t.planned_date, t.planned_time, t.deadline_date, t.deadline_time,
 	t.repeat_unit, t.repeat_every, t.repeat_weekdays, t.repeat_monthday, t.repeat_from,
 	t.repeat_anchor, t.scheduled_date, t.deadline_offset, t.occurrence, t.position,
-	t.done_at, t.created_at, lc.done_at, COALESCE(lu.name, '')`
+	t.done_at, t.created_at, lc.done_at, COALESCE(lu.name, ''),
+	COALESCE(sl.id, 0), COALESCE(sl.name, '')`
 
 // taskJoins adds the assignee and the latest completion to a query on tasks t
 // joined with their list l.
@@ -248,7 +253,8 @@ const taskJoins = `
 	LEFT JOIN users au ON au.id = t.assignee_id
 	LEFT JOIN task_completions lc ON lc.id = (
 		SELECT c.id FROM task_completions c WHERE c.task_id = t.id ORDER BY c.occurrence DESC LIMIT 1)
-	LEFT JOIN users lu ON lu.id = lc.done_by`
+	LEFT JOIN users lu ON lu.id = lc.done_by
+	LEFT JOIN lists sl ON sl.id = t.shopping_list_id AND sl.household_id = l.household_id`
 
 func scanTask(row scanner, extra ...any) (Task, error) {
 	var (
@@ -264,7 +270,7 @@ func scanTask(row scanner, extra ...any) (Task, error) {
 		&plannedDate, &plannedTime, &deadlineDate, &deadlineTime,
 		&unit, &every, &weekdays, &monthday, &from,
 		&anchor, &scheduled, &t.deadlineOffset, &t.Occurrence, &t.Position,
-		&doneAt, &created, &lastDoneAt, &t.LastDoneBy}
+		&doneAt, &created, &lastDoneAt, &t.LastDoneBy, &t.ShoppingListID, &t.ShoppingListName}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		return Task{}, err
 	}
@@ -335,28 +341,28 @@ func (s *Store) OpenTasks(ctx context.Context, householdID int64) ([]Task, error
 		ORDER BY t.position, t.id`, householdID)
 }
 
-// AssignedTasks returns the open tasks assigned to the user in every active
-// household the user is a member of, with their list and household names.
-func (s *Store) AssignedTasks(ctx context.Context, userID int64) ([]Task, error) {
+// AssignedTasks returns the open tasks assigned to the user in a household,
+// with the names of their lists.
+func (s *Store) AssignedTasks(ctx context.Context, userID, householdID int64) ([]Task, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+taskColumns+`, l.name, h.name
+		SELECT `+taskColumns+`, l.name
 		FROM tasks t`+taskJoins+`
 		JOIN households h ON h.id = l.household_id AND h.archived_at IS NULL
 		JOIN household_members m ON m.household_id = h.id AND m.user_id = ?
-		WHERE t.assignee_id = ? AND t.done_at IS NULL
-		ORDER BY t.position, t.id`, userID, userID)
+		WHERE t.assignee_id = ? AND t.done_at IS NULL AND h.id = ?
+		ORDER BY t.position, t.id`, userID, userID, householdID)
 	if err != nil {
 		return nil, fmt.Errorf("query assigned tasks: %w", err)
 	}
 	defer rows.Close()
 	var tasks []Task
 	for rows.Next() {
-		var listName, householdName string
-		t, err := scanTask(rows, &listName, &householdName)
+		var listName string
+		t, err := scanTask(rows, &listName)
 		if err != nil {
 			return nil, err
 		}
-		t.ListName, t.HouseholdName = listName, householdName
+		t.ListName = listName
 		tasks = append(tasks, t)
 	}
 	return tasks, rows.Err()
@@ -527,6 +533,43 @@ func (s *Store) CreateTask(ctx context.Context, householdID, listID, userID int6
 		return 0, fmt.Errorf("create task: %w", err)
 	}
 	return id, nil
+}
+
+// ShoppingTask adds "Handla på <list>" to a to-do list, linked to the
+// shopping list. If the to-do list already has an open task for that
+// shopping list, that task is returned instead and created is false.
+func (s *Store) ShoppingTask(ctx context.Context, householdID, todoListID, shoppingListID, userID int64) (id int64, created bool, err error) {
+	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := todoList(ctx, tx, householdID, todoListID); err != nil {
+			return err
+		}
+		var name string
+		err := tx.QueryRowContext(ctx,
+			`SELECT name FROM lists WHERE id = ? AND household_id = ?`, shoppingListID, householdID).Scan(&name)
+		if err != nil {
+			return notFound(err)
+		}
+		err = tx.QueryRowContext(ctx, `
+			SELECT id FROM tasks
+			WHERE todo_list_id = ? AND shopping_list_id = ? AND done_at IS NULL
+			ORDER BY id LIMIT 1`, todoListID, shoppingListID).Scan(&id)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		created = true
+		return tx.QueryRowContext(ctx, `
+			INSERT INTO tasks (todo_list_id, title, shopping_list_id, position, created_by, created_at)
+			VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE todo_list_id = ?), ?, ?)
+			RETURNING id`,
+			todoListID, "Handla på "+name, shoppingListID, todoListID, nullUser(userID), unix(s.now())).Scan(&id)
+	})
+	if err != nil {
+		return 0, false, fmt.Errorf("create shopping task: %w", err)
+	}
+	return id, created, nil
 }
 
 // UpdateTask changes a task. Changing the repeat rule, or the dates of a

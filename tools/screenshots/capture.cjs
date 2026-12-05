@@ -57,6 +57,13 @@ const ERIK = "demo-erik";
   await anna.waitForSelector("text=Sommarstugan");
   await shot(anna, "01-home");
 
+  // The account menu, opened but not used: Anna stays in Hemmet.
+  await anna.click(".account-button");
+  await anna.waitForSelector(".account .menu", { state: "visible" });
+  await shot(anna, "20-account-menu");
+  await anna.click("main h1");
+  await anna.waitForSelector(".account .menu", { state: "hidden" });
+
   await anna.click("text=ICA Kvantum");
   await anna.waitForSelector("text=Starta handling");
   await shot(anna, "02-list");
@@ -66,6 +73,13 @@ const ERIK = "demo-erik";
   await shot(anna, "03-fuzzy-search");
   await anna.fill(".add-item input[name=name]", "");
   await anna.keyboard.press("Escape");
+
+  // "Handla på", opened but not used, so no task is added.
+  await anna.click(".trip-actions .item-menu > button");
+  await anna.waitForSelector(".trip-actions .menu", { state: "visible" });
+  await shot(anna, "21-shopping-task");
+  await anna.click("main h1");
+  await anna.waitForSelector(".trip-actions .menu", { state: "hidden" });
 
   // The item menu, opened but not used, so the demo data stays as it is.
   await anna.click('.item:has-text("Diskmedel") .menu-button');
@@ -139,7 +153,7 @@ const ERIK = "demo-erik";
   await shot(erik, "11-statistics-charts");
 
   await anna.goto(base + "/households/1");
-  await anna.waitForSelector("text=Medlemmar");
+  await anna.waitForSelector("main >> text=Medlemmar");
   await shot(anna, "12-household");
 
   // To-do lists: sorted by date, a repeating task, and sorted by hand. Only
@@ -164,6 +178,10 @@ const ERIK = "demo-erik";
   await anna.goto(base + "/todos/3/settings");
   await anna.waitForSelector("text=Gör till vanlig lista");
   await shot(anna, "19-todo-settings");
+
+  await anna.goto(base + "/households");
+  await anna.waitForSelector("text=Dina hushåll");
+  await shot(anna, "22-households");
 
   const dark = await phone(ANNA, { colorScheme: "dark" });
   await dark.goto(base + "/lists/1");

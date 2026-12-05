@@ -7,14 +7,14 @@ import (
 
 templ ListPage(page Page, items ItemsView, knownNames []string) {
 	@listShell(page, items.List, TabList) {
-		@tripBar(items.List, items.Trip)
+		@tripBar(items.List, items.Trip, items.TodoLists)
 		@addItemForm(items.List, knownNames)
 		@Items(items)
 		<div id="undo"></div>
 	}
 }
 
-templ tripBar(list store.List, trip store.Trip) {
+templ tripBar(list store.List, trip store.Trip, todoLists []store.TodoList) {
 	if trip.Status == store.TripActive {
 		<section class="card" data-wake-lock x-data={ stopState(trip) } x-init="setInterval(() => now = Date.now(), 15000)">
 			<div class="trip-bar">
@@ -49,14 +49,38 @@ templ tripBar(list store.List, trip store.Trip) {
 				// so a count would go stale. "Att handla" shows the current one.
 				<span class="badge">Planerad</span>
 			</div>
-			<form method="post" action={ ListURL(list.ID, "start") }>
-				<button class="btn primary">
-					@icon("cart", 15)
-					Starta handling
-				</button>
-			</form>
+			<div class="trip-actions">
+				if len(todoLists) > 0 {
+					@shoppingTaskMenu(list, todoLists)
+				}
+				<form method="post" action={ ListURL(list.ID, "start") }>
+					<button class="btn primary">
+						@icon("cart", 15)
+						Starta handling
+					</button>
+				</form>
+			</div>
 		</section>
 	}
+}
+
+// shoppingTaskMenu adds "Handla på <list>" to a to-do list of the household.
+templ shoppingTaskMenu(list store.List, todoLists []store.TodoList) {
+	<div class="item-menu" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+		<button class="btn ghost" @click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label={ "Lägg till Handla på " + list.Name + " som uppgift" }>
+			@icon("plus", 15)
+			Uppgift
+		</button>
+		<div class="menu" role="menu" x-show="open" x-cloak x-transition:leave.opacity.duration.100ms>
+			<div class="menu-label">Lägg till som uppgift i</div>
+			for _, todo := range todoLists {
+				<button role="menuitem" hx-post={ ListURL(list.ID, "todos", todo.ID) } hx-swap="none" @click="open = false">
+					@icon("todo", 15)
+					{ todo.Name }
+				</button>
+			}
+		</div>
+	</div>
 }
 
 // stopState is the Alpine state of the active trip bar.

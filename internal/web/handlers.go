@@ -19,33 +19,28 @@ import (
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request, u store.User) error {
 	ctx := r.Context()
-	invitations, err := s.store.PendingInvitations(ctx, u.ID)
+	h, err := s.store.CurrentHousehold(ctx, u.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		// Without a household there is nothing to show but how to get one.
+		return s.householdsPage(w, r, u)
+	}
 	if err != nil {
 		return err
 	}
-	households, err := s.store.Households(ctx, u.ID)
-	if err != nil {
+	view := views.HomeView{HouseholdLists: views.HouseholdLists{Household: h}}
+	if view.Invitations, err = s.store.PendingInvitations(ctx, u.ID); err != nil {
 		return err
 	}
-	view := views.HomeView{Invitations: invitations}
-	if view.MyTasks, err = s.myTasks(r, u); err != nil {
+	if view.MyTasks, err = s.myTasks(r, u, h.ID); err != nil {
 		return err
 	}
-	for _, h := range households {
-		lists, err := s.store.ListOverviews(ctx, h.ID)
-		if err != nil {
-			return err
-		}
-		todos, err := s.todoOverviews(r, h.ID)
-		if err != nil {
-			return err
-		}
-		view.Households = append(view.Households, views.HouseholdLists{Household: h, Lists: lists, Todos: todos})
-	}
-	if view.Archived, err = s.store.ArchivedHouseholds(ctx, u.ID); err != nil {
+	if view.Lists, err = s.store.ListOverviews(ctx, h.ID); err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.HomePage(s.page(u, ""), view))
+	if view.Todos, err = s.todoOverviews(r, h.ID); err != nil {
+		return err
+	}
+	return s.render(w, r, http.StatusOK, views.HomePage(s.page(r, u, h.Name), view))
 }
 
 func listURL(listID int64) string { return views.ListURL(listID) }
@@ -61,8 +56,8 @@ func (s *Server) listFromPath(r *http.Request, u store.User) (store.List, store.
 }
 
 // listPage returns the layout data for a page that belongs to a list.
-func (s *Server) listPage(u store.User, h store.Household, title string) views.Page {
-	p := s.page(u, title)
+func (s *Server) listPage(r *http.Request, u store.User, h store.Household, title string) views.Page {
+	p := s.page(r, u, title)
 	p.Household = h
 	return p
 }
@@ -172,7 +167,10 @@ func (s *Server) listView(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.ListPage(s.listPage(u, h, l.Name), view, names))
+	if view.TodoLists, err = s.store.TodoLists(r.Context(), l.HouseholdID); err != nil {
+		return err
+	}
+	return s.render(w, r, http.StatusOK, views.ListPage(s.listPage(r, u, h, l.Name), view, names))
 }
 
 // renderItems tells other browsers showing the list that it changed and
@@ -358,7 +356,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u store.Us
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.SettingsPage(s.listPage(u, h, "Inställningar för "+l.Name), l, staples))
+	return s.render(w, r, http.StatusOK, views.SettingsPage(s.listPage(r, u, h, "Inställningar för "+l.Name), l, staples))
 }
 
 func (s *Server) renameList(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -436,7 +434,7 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request, u store.Use
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.HistoryPage(s.listPage(u, h, "Historik för "+l.Name), l, trips))
+	return s.render(w, r, http.StatusOK, views.HistoryPage(s.listPage(r, u, h, "Historik för "+l.Name), l, trips))
 }
 
 func (s *Server) statsPage(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -458,7 +456,7 @@ func (s *Server) statsPage(w http.ResponseWriter, r *http.Request, u store.User)
 		return err
 	}
 	summary := insights.Summarize(trips, s.cfg.Location, time.Now())
-	page := s.listPage(u, h, "Statistik för "+l.Name)
+	page := s.listPage(r, u, h, "Statistik för "+l.Name)
 	return s.render(w, r, http.StatusOK, views.StatsPage(page, l, summary, items, suggestions))
 }
 
@@ -515,5 +513,5 @@ func (s *Server) tripPage(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.TripPage(s.listPage(u, h, l.Name), l, trip, items))
+	return s.render(w, r, http.StatusOK, views.TripPage(s.listPage(r, u, h, l.Name), l, trip, items))
 }

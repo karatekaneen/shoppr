@@ -46,14 +46,7 @@ templ layout(page Page) {
 					Shoppr
 				</a>
 				if page.User.ID != 0 {
-					<div class="row-end">
-						@avatar(page.User.ID, page.User.Name)
-						<form method="post" action="/logout">
-							<button class="btn ghost icon" title={ "Logga ut " + page.User.Email } aria-label="Logga ut">
-								@icon("logout", 16)
-							</button>
-						</form>
-					</div>
+					@accountMenu(page)
 				}
 			</header>
 			<main>
@@ -157,4 +150,58 @@ templ LoginPage(page Page, google bool, devUser string, errorMessage string) {
 			</section>
 		</div>
 	}
+}
+
+// accountMenu opens from the avatar. It switches between the user's
+// households, leads to the households page and signs out.
+templ accountMenu(page Page) {
+	<div class="account" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+		<button class="account-button" @click="open = !open" :aria-expanded="open" aria-haspopup="menu" aria-label="Konto och hushåll">
+			if page.Current.Name != "" {
+				<span class="account-household">{ page.Current.Name }</span>
+			}
+			@icon("chevron-down", 14)
+			@avatar(page.User.ID, page.User.Name)
+		</button>
+		<div class="menu" role="menu" x-show="open" x-cloak x-transition:leave.opacity.duration.100ms>
+			<div class="menu-label menu-user">
+				<strong>{ page.User.Name }</strong>
+				<span>{ page.User.Email }</span>
+			</div>
+			<div class="menu-divider"></div>
+			if len(page.Households) > 0 {
+				<div class="menu-label">Byt hushåll</div>
+				for _, h := range page.Households {
+					<form method="post" action={ householdURL(h.ID) + "/select" }>
+						<button role="menuitem" class={ templ.KV("current", h.ID == page.Current.ID) } aria-current={ boolString(h.ID == page.Current.ID) }>
+							if h.ID == page.Current.ID {
+								@icon("check", 15)
+							} else {
+								@icon("home", 15)
+							}
+							{ h.Name }
+						</button>
+					</form>
+				}
+				<div class="menu-divider"></div>
+			}
+			if page.Current.ID != 0 {
+				<a role="menuitem" href={ templ.URL(householdURL(page.Current.ID)) }>
+					@icon("users", 15)
+					Medlemmar
+				</a>
+			}
+			<a role="menuitem" href="/households">
+				@icon("plus", 15)
+				Nytt hushåll
+			</a>
+			<div class="menu-divider"></div>
+			<form method="post" action="/logout">
+				<button role="menuitem">
+					@icon("logout", 15)
+					Logga ut
+				</button>
+			</form>
+		</div>
+	</div>
 }

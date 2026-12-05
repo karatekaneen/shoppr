@@ -99,7 +99,9 @@ func (s *Server) Handler() http.Handler {
 
 	// Routes that require a signed in user.
 	mux.Handle("GET /{$}", s.authed(s.home))
+	mux.Handle("GET /households", s.authed(s.householdsPage))
 	mux.Handle("POST /households", s.authed(s.createHousehold))
+	mux.Handle("POST /households/{household}/select", s.authed(s.selectHousehold))
 	mux.Handle("GET /households/{household}", s.authed(s.householdPage))
 	mux.Handle("POST /households/{household}/rename", s.authed(s.renameHousehold))
 	mux.Handle("POST /households/{household}/archive", s.authed(s.archiveHousehold))
@@ -131,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /lists/{list}/history/{trip}/cost", s.authed(s.setTripCost))
 	mux.Handle("GET /lists/{list}/stats", s.authed(s.statsPage))
 	mux.Handle("POST /households/{household}/todos", s.authed(s.createTodoList))
+	mux.Handle("POST /lists/{list}/todos/{todo}", s.authed(s.shoppingTask))
 	mux.Handle("GET /todos/{todo}", s.authed(s.todoView))
 	mux.Handle("GET /todos/{todo}/tasks", s.authed(s.tasksPartial))
 	mux.Handle("POST /todos/{todo}/tasks", s.authed(s.addTask))
@@ -221,7 +224,7 @@ func (s *Server) handleError(w http.ResponseWriter, r *http.Request, u store.Use
 		http.Error(w, message, status)
 		return
 	}
-	if err := s.render(w, r, status, views.ErrorPage(s.page(u, title), message)); err != nil {
+	if err := s.render(w, r, status, views.ErrorPage(s.page(r, u, title), message)); err != nil {
 		s.log.ErrorContext(r.Context(), "render error page", "err", err)
 	}
 }

@@ -68,6 +68,16 @@ Added after the first version. Some lists are used again and again, e.g.
   it is, so a completion or an undo queued offline before the reset does
   nothing afterwards.
 
+## Handla på
+
+Added after the first version. From a shopping list that is being written,
+*Uppgift* opens a menu of the household's to-do lists. Choosing one adds a
+task "Handla på <list>" to it (`POST /lists/{list}/todos/{todo}`, migration
+`0006_current_household.sql` adds `tasks.shopping_list_id`). The task shows
+the shopping list in its row and links to it from its page. While the to-do
+list already has an open task for that shopping list, the same task is
+returned instead of a new one. Both lists must be in the same household.
+
 ## Dates and times
 
 Planned dates and deadlines are **calendar dates**, not instants. "Clean the

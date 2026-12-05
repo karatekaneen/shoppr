@@ -255,3 +255,57 @@ func TestChecklist(t *testing.T) {
 	app.post("/todos/1/checklist", nil)
 	is.True(!strings.Contains(app.get("/todos/1").body, "Avbocka alla"))
 }
+
+func TestShoppingTaskFromAList(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	app.post("/households/1/lists", url.Values{"name": {"ICA"}})
+
+	page := app.get("/lists/1").body
+	is.True(strings.Contains(page, `hx-post="/lists/1/todos/1"`)) // the to-do list to add it to
+
+	resp := app.htmx(http.MethodPost, "/lists/1/todos/1", nil)
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "<strong>Handla på ICA</strong> tillagd i Hemmet"))
+	is.True(strings.Contains(resp.body, `href="/todos/1/tasks/1"`))
+	is.True(strings.Contains(app.get("/todos/1").body, "Handla på ICA"))
+	is.True(strings.Contains(app.get("/todos/1/tasks/1").body, `href="/lists/1"`)) // back to the list
+
+	// Asking again while it is open does not add another.
+	resp = app.htmx(http.MethodPost, "/lists/1/todos/1", nil)
+	is.True(strings.Contains(resp.body, "finns redan i Hemmet"))
+
+	// A to-do list in another household cannot be used, even by its member.
+	app.createHousehold("Stugan")
+	app.post("/households/2/todos", url.Values{"name": {"Stugan"}})
+	is.Equal(app.htmx(http.MethodPost, "/lists/1/todos/2", nil).status, http.StatusNotFound)
+}
+
+func TestSwitchHousehold(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	app.devLogin()
+	app.createHousehold("Hemmet")
+	app.post("/households/1/lists", url.Values{"name": {"ICA"}})
+	app.createHousehold("Stugan") // creating a household switches to it
+	app.post("/households/2/lists", url.Values{"name": {"Coop"}})
+
+	home := app.get("/").body
+	is.True(strings.Contains(home, "<h1>Stugan</h1>"))
+	is.True(strings.Contains(home, ">Coop<"))
+	is.True(!strings.Contains(home, ">ICA<")) // only the current household
+	is.True(strings.Contains(home, `action="/households/1/select"`))
+
+	resp := app.post("/households/1/select", nil)
+	is.Equal(resp.header.Get("Location"), "/")
+	home = app.get("/").body
+	is.True(strings.Contains(home, "<h1>Hemmet</h1>"))
+	is.True(strings.Contains(home, ">ICA<"))
+	is.True(!strings.Contains(home, ">Coop<"))
+
+	// The households page lists both and creates new ones.
+	page := app.get("/households").body
+	is.True(strings.Contains(page, "Visas på startsidan"))
+	is.True(strings.Contains(page, ">Stugan<"))
+	is.True(strings.Contains(page, `action="/households"`))
+}

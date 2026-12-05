@@ -7,50 +7,100 @@ import (
 
 templ HomePage(page Page, v HomeView) {
 	@layout(page) {
-		if len(v.Invitations) > 0 {
-			<section class="stack">
-				<div class="group-label">Inbjudningar</div>
-				<ul class="rows card invites">
-					for _, inv := range v.Invitations {
-						<li class="row">
-							<span class="list-icon accent">
-								@icon("mail", 16)
-							</span>
-							<span class="row-main">
-								<span class="row-title">{ inv.HouseholdName }</span>
-								<span class="row-sub">
-									if inv.InvitedByName != "" {
-										{ inv.InvitedByName } bjöd in dig
-									} else {
-										Du har blivit inbjuden
-									}
-								</span>
-							</span>
-							<div class="actions">
-								<form method="post" action={ "/invitations/" + strconv.FormatInt(inv.ID, 10) + "/decline" }>
-									<button class="btn ghost">Avböj</button>
-								</form>
-								<form method="post" action={ "/invitations/" + strconv.FormatInt(inv.ID, 10) + "/accept" }>
-									<button class="btn primary">Gå med</button>
-								</form>
-							</div>
-						</li>
-					}
-				</ul>
-			</section>
-		}
+		@invitationsSection(v.Invitations)
+		<div class="home-head">
+			<h1>{ v.Household.Name }</h1>
+			<a class="link-quiet" href={ templ.URL(householdURL(v.Household.ID)) }>
+				@icon("users", 14)
+				Medlemmar
+			</a>
+		</div>
 		@MyTasks(v.MyTasks)
+		@householdSection(v.HouseholdLists)
+	}
+}
+
+// invitationsSection lists the invitations the user can accept or decline.
+templ invitationsSection(invitations []store.Invitation) {
+	if len(invitations) > 0 {
+		<section class="stack">
+			<div class="group-label">Inbjudningar</div>
+			<ul class="rows card invites">
+				for _, inv := range invitations {
+					<li class="row">
+						<span class="list-icon accent">
+							@icon("mail", 16)
+						</span>
+						<span class="row-main">
+							<span class="row-title">{ inv.HouseholdName }</span>
+							<span class="row-sub">
+								if inv.InvitedByName != "" {
+									{ inv.InvitedByName } bjöd in dig
+								} else {
+									Du har blivit inbjuden
+								}
+							</span>
+						</span>
+						<div class="actions">
+							<form method="post" action={ "/invitations/" + strconv.FormatInt(inv.ID, 10) + "/decline" }>
+								<button class="btn ghost">Avböj</button>
+							</form>
+							<form method="post" action={ "/invitations/" + strconv.FormatInt(inv.ID, 10) + "/accept" }>
+								<button class="btn primary">Gå med</button>
+							</form>
+						</div>
+					</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+// HouseholdsPage lists the user's households to switch between, and creates
+// and restores households.
+templ HouseholdsPage(page Page, v HouseholdsView) {
+	@layout(page) {
+		@invitationsSection(v.Invitations)
 		if len(v.Households) == 0 {
 			<div class="card card-pad empty-state">
 				<span class="list-icon">
 					@icon("home", 18)
 				</span>
 				<h1>Välkommen till Shoppr</h1>
-				<p class="muted">Ett hushåll är en grupp som delar inköpslistor. Skapa ett nedan, eller be någon bjuda in dig till sitt.</p>
+				<p class="muted">Ett hushåll är en grupp som delar inköpslistor och att göra-listor. Skapa ett nedan, eller be någon bjuda in dig till sitt.</p>
 			</div>
-		}
-		for _, hl := range v.Households {
-			@householdSection(hl)
+		} else {
+			<section class="stack">
+				<div class="group-label">Dina hushåll</div>
+				<ul class="rows card">
+					for _, h := range v.Households {
+						<li>
+							<form method="post" action={ householdURL(h.ID) + "/select" }>
+								<button class="row row-button">
+									<span class={ "list-icon", templ.KV("accent", h.ID == v.Current.ID) }>
+										@icon("home", 16)
+									</span>
+									<span class="row-main">
+										<span class="row-title">{ h.Name }</span>
+										<span class="row-sub">
+											if h.ID == v.Current.ID {
+												Visas på startsidan
+											} else if h.IsOwner() {
+												Ägare
+											} else {
+												Medlem
+											}
+										</span>
+									</span>
+									<span class="row-end">
+										@icon("chevron-right", 16)
+									</span>
+								</button>
+							</form>
+						</li>
+					}
+				</ul>
+			</section>
 		}
 		<section class="stack">
 			<label class="group-label" for="new-household">Nytt hushåll</label>
@@ -91,16 +141,7 @@ templ HomePage(page Page, v HomeView) {
 
 templ householdSection(hl HouseholdLists) {
 	<section class="stack">
-		<div class="group-label">
-			<span class="household-name">
-				@icon("home", 14)
-				{ hl.Household.Name }
-			</span>
-			<a class="link-quiet" href={ templ.URL(householdURL(hl.Household.ID)) }>
-				@icon("users", 14)
-				Hushåll
-			</a>
-		</div>
+		<div class="group-label">Inköpslistor</div>
 		<ul class="rows card">
 			for _, l := range hl.Lists {
 				<li>
@@ -130,7 +171,7 @@ templ householdSection(hl HouseholdLists) {
 				</form>
 			</li>
 		</ul>
-		<div class="group-label sub-label">Att göra</div>
+		<div class="group-label sub-label">Att göra-listor</div>
 		<ul class="rows card">
 			for _, o := range hl.Todos {
 				<li>

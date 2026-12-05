@@ -39,9 +39,24 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, comp
 	return err
 }
 
-// page returns the layout data for a page.
-func (s *Server) page(u store.User, title string) views.Page {
-	return views.Page{User: u, Title: title, AssetVersion: s.assetVersion}
+// page returns the layout data for a page. For a signed in user it loads
+// their households for the account menu.
+func (s *Server) page(r *http.Request, u store.User, title string) views.Page {
+	p := views.Page{User: u, Title: title, AssetVersion: s.assetVersion}
+	if u.ID == 0 {
+		return p
+	}
+	ctx := r.Context()
+	households, err := s.store.Households(ctx, u.ID)
+	if err != nil {
+		s.log.WarnContext(ctx, "load households for the menu", "err", err)
+		return p
+	}
+	p.Households = households
+	if current, err := s.store.CurrentHousehold(ctx, u.ID); err == nil {
+		p.Current = current
+	}
+	return p
 }
 
 // hashFS returns a short hash of all files, used to bust caches on deploy.

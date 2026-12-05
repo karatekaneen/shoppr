@@ -165,7 +165,7 @@ func (s *Server) todoView(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.TodoPage(s.listPage(u, h, l.Name), v))
+	return s.render(w, r, http.StatusOK, views.TodoPage(s.listPage(r, u, h, l.Name), v))
 }
 
 func (s *Server) tasksPartial(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -195,7 +195,7 @@ func (s *Server) renderTasks(w http.ResponseWriter, r *http.Request, u store.Use
 		return nil
 	}
 	if r.Header.Get("HX-Target") == "my-tasks" {
-		v, err := s.myTasks(r, u)
+		v, err := s.myTasks(r, u, l.HouseholdID)
 		if err != nil {
 			return err
 		}
@@ -331,7 +331,7 @@ func (s *Server) taskPage(w http.ResponseWriter, r *http.Request, u store.User) 
 		return err
 	}
 	v := views.TaskPageView{List: l, Task: t, Members: members, Log: log}
-	return s.render(w, r, http.StatusOK, views.TaskPage(s.listPage(u, h, t.Title), v))
+	return s.render(w, r, http.StatusOK, views.TaskPage(s.listPage(r, u, h, t.Title), v))
 }
 
 func (s *Server) saveTask(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -453,7 +453,7 @@ func (s *Server) todoSettingsPage(w http.ResponseWriter, r *http.Request, u stor
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, views.TodoSettingsPage(s.listPage(u, h, "Inställningar för "+l.Name), l))
+	return s.render(w, r, http.StatusOK, views.TodoSettingsPage(s.listPage(r, u, h, "Inställningar för "+l.Name), l))
 }
 
 // setChecklist makes the list a checklist, or an ordinary list again.
@@ -487,6 +487,39 @@ func (s *Server) resetTodoList(w http.ResponseWriter, r *http.Request, u store.U
 	return s.renderTasks(w, r, u, l, toast)
 }
 
+// shoppingTask adds "Handla på <list>" to a to-do list of the same household
+// and answers with a toast that links to the task.
+func (s *Server) shoppingTask(w http.ResponseWriter, r *http.Request, u store.User) error {
+	l, _, err := s.listFromPath(r, u)
+	if err != nil {
+		return err
+	}
+	todoID, err := pathID(r, "todo")
+	if err != nil {
+		return err
+	}
+	todo, err := s.store.TodoList(r.Context(), l.HouseholdID, todoID)
+	if err != nil {
+		return err
+	}
+	id, created, err := s.store.ShoppingTask(r.Context(), l.HouseholdID, todo.ID, l.ID, u.ID)
+	if err != nil {
+		return err
+	}
+	if created {
+		s.events.publish(todoTopic(todo.ID))
+	}
+	if !isHTMX(r) {
+		redirect(w, r, views.TodoURL(todo.ID, "tasks", id))
+		return nil
+	}
+	t, err := s.store.Task(r.Context(), l.HouseholdID, todo.ID, id)
+	if err != nil {
+		return err
+	}
+	return s.render(w, r, http.StatusOK, views.Toast(views.ShoppingTaskAdded(todo, t, created)))
+}
+
 func (s *Server) renameTodoList(w http.ResponseWriter, r *http.Request, u store.User) error {
 	l, _, err := s.todoFromPath(r, u)
 	if err != nil {
@@ -514,19 +547,16 @@ func (s *Server) deleteTodoList(w http.ResponseWriter, r *http.Request, u store.
 	return nil
 }
 
-// myTasks loads the user's overdue tasks and today's tasks for the start page.
-func (s *Server) myTasks(r *http.Request, u store.User) (views.MyTasksView, error) {
+// myTasks loads the user's overdue tasks and today's tasks in a household
+// for the start page.
+func (s *Server) myTasks(r *http.Request, u store.User, householdID int64) (views.MyTasksView, error) {
 	now := time.Now()
-	tasks, err := s.store.AssignedTasks(r.Context(), u.ID)
-	if err != nil {
-		return views.MyTasksView{}, err
-	}
-	households, err := s.store.Households(r.Context(), u.ID)
+	tasks, err := s.store.AssignedTasks(r.Context(), u.ID, householdID)
 	if err != nil {
 		return views.MyTasksView{}, err
 	}
 	groups := groupByDate(tasks, now, s.cfg.Location)
-	v := views.MyTasksView{Now: now, ShowHousehold: len(households) > 1}
+	v := views.MyTasksView{Now: now}
 	for _, g := range groups {
 		if g.Group == recur.Overdue || g.Group == recur.DueToday {
 			v.Tasks = append(v.Tasks, g.Tasks...)

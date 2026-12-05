@@ -133,7 +133,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) error {
 	default:
 		message = "Inloggningen misslyckades. Försök igen."
 	}
-	page := s.page(store.User{}, "Logga in")
+	page := s.page(r, store.User{}, "Logga in")
 	return s.render(w, r, http.StatusOK, views.LoginPage(page, s.google != nil, s.cfg.DevUserEmail, message))
 }
 

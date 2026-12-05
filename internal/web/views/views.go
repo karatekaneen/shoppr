@@ -28,14 +28,25 @@ type Page struct {
 	AssetVersion string
 	// Household is set on pages that belong to a list.
 	Household store.Household
+	// Households are the user's active households and Current the one the
+	// start page shows, for the account menu.
+	Households []store.Household
+	Current    store.Household
 }
 
-// HomeView is the data of the start page.
+// HomeView is the data of the start page, which shows the current household.
 type HomeView struct {
 	Invitations []store.Invitation
 	// MyTasks are the user's overdue tasks and today's tasks.
-	MyTasks    MyTasksView
-	Households []HouseholdLists
+	MyTasks MyTasksView
+	HouseholdLists
+}
+
+// HouseholdsView is the data of the page that lists the user's households.
+type HouseholdsView struct {
+	Invitations []store.Invitation
+	Households  []store.Household
+	Current     store.Household
 	// Archived holds archived households the user owns and can restore.
 	Archived []store.Household
 }
@@ -84,6 +95,9 @@ type ItemsView struct {
 	StoreOrder bool
 	// MoveTargets are the other lists in the household items can move to.
 	MoveTargets []store.List
+	// TodoLists are the household's to-do lists, for "Handla på". Only the
+	// full list page sets them.
+	TodoLists []store.TodoList
 }
 
 // staplesByDue splits the staples that are not on the list yet into those

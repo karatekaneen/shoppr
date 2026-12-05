@@ -523,7 +523,7 @@ func TestGoogleLogin(t *testing.T) {
 
 	resp = app.get("/")
 	is.Equal(resp.status, http.StatusOK)
-	is.True(strings.Contains(resp.body, "Logga ut anna@example.com"))
+	is.True(strings.Contains(resp.body, "<span>anna@example.com</span>")) // in the account menu
 }
 
 func TestGoogleLoginRejectsWrongState(t *testing.T) {
@@ -646,6 +646,7 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 	routes := []struct{ method, path string }{
 		{"GET", "/households/1"},
 		{"POST", "/households/1/rename"},
+		{"POST", "/households/1/select"},
 		{"POST", "/households/1/archive"},
 		{"POST", "/households/1/restore"},
 		{"POST", "/households/1/lists"},
@@ -675,6 +676,7 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 		{"POST", "/lists/1/history/1/cost"},
 		{"GET", "/lists/1/stats"},
 		{"POST", "/households/1/todos"},
+		{"POST", "/lists/1/todos/1"},
 		{"GET", "/todos/1"},
 		{"GET", "/todos/1/tasks"},
 		{"POST", "/todos/1/tasks"},

@@ -333,15 +333,19 @@ func TestRemovedMemberLosesTheirTasks(t *testing.T) {
 	l := newTodoList(t, s)
 	id, err := s.CreateTask(ctx(t), hh, l.ID, 1, store.TaskInput{Title: "Klipp gräset", AssigneeID: erik.ID})
 	is.NoErr(err)
-	mine, err := s.AssignedTasks(ctx(t), erik.ID)
+	mine, err := s.AssignedTasks(ctx(t), erik.ID, hh)
 	is.NoErr(err)
 	is.Equal(len(mine), 1)
 	is.Equal(mine[0].ListName, "Hemmet")
-	is.Equal(mine[0].HouseholdName, "Hemmet")
+	other, err := s.CreateHousehold(ctx(t), erik.ID, "Stugan")
+	is.NoErr(err)
+	mine, err = s.AssignedTasks(ctx(t), erik.ID, other.ID)
+	is.NoErr(err)
+	is.Equal(len(mine), 0) // only the household asked for
 
 	is.NoErr(s.RemoveMember(ctx(t), 1, hh, erik.ID))
 	is.Equal(getTask(t, s, l.ID, id).AssigneeID, int64(0))
-	mine, err = s.AssignedTasks(ctx(t), erik.ID)
+	mine, err = s.AssignedTasks(ctx(t), erik.ID, hh)
 	is.NoErr(err)
 	is.Equal(len(mine), 0)
 }
@@ -433,4 +437,72 @@ func TestResetChecklist(t *testing.T) {
 	_, err = s.ResetTodoList(ctx(t), hh+1, l.ID)
 	is.Equal(err, store.ErrNotFound)
 	is.Equal(s.SetChecklist(ctx(t), hh+1, l.ID, false), store.ErrNotFound)
+}
+
+func TestShoppingTask(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	todo := newTodoList(t, s)
+	ica, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+
+	id, created, err := s.ShoppingTask(ctx(t), hh, todo.ID, ica.ID, 1)
+	is.NoErr(err)
+	is.True(created)
+	task := getTask(t, s, todo.ID, id)
+	is.Equal(task.Title, "Handla på ICA")
+	is.Equal(task.ShoppingListID, ica.ID)
+	is.Equal(task.ShoppingListName, "ICA")
+
+	// While it is open, asking again finds the same task.
+	again, created, err := s.ShoppingTask(ctx(t), hh, todo.ID, ica.ID, 1)
+	is.NoErr(err)
+	is.True(!created)
+	is.Equal(again, id)
+	_, err = s.CompleteTask(ctx(t), hh, todo.ID, id, 0, 1, day(t, "2026-12-05"))
+	is.NoErr(err)
+	next, created, err := s.ShoppingTask(ctx(t), hh, todo.ID, ica.ID, 1)
+	is.NoErr(err)
+	is.True(created)
+	is.True(next != id)
+
+	// Lists of other households are not found.
+	other, err := s.CreateHousehold(ctx(t), 1, "Stugan")
+	is.NoErr(err)
+	coop, err := s.CreateList(ctx(t), other.ID, "Coop")
+	is.NoErr(err)
+	_, _, err = s.ShoppingTask(ctx(t), hh, todo.ID, coop.ID, 1)
+	is.True(errors.Is(err, store.ErrNotFound))
+	_, _, err = s.ShoppingTask(ctx(t), other.ID, todo.ID, coop.ID, 1)
+	is.True(errors.Is(err, store.ErrNotFound))
+}
+
+func TestCurrentHousehold(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	h, err := s.CurrentHousehold(ctx(t), 1)
+	is.NoErr(err)
+	is.Equal(h.ID, hh) // the only household
+
+	other, err := s.CreateHousehold(ctx(t), 1, "Ö-stugan")
+	is.NoErr(err)
+	h, err = s.CurrentHousehold(ctx(t), 1)
+	is.NoErr(err)
+	is.Equal(h.ID, hh) // the first by name until one is chosen
+	is.NoErr(s.SelectHousehold(ctx(t), 1, other.ID))
+	h, err = s.CurrentHousehold(ctx(t), 1)
+	is.NoErr(err)
+	is.Equal(h.ID, other.ID)
+
+	// Archiving the chosen household falls back to another one.
+	is.NoErr(s.ArchiveHousehold(ctx(t), 1, other.ID))
+	h, err = s.CurrentHousehold(ctx(t), 1)
+	is.NoErr(err)
+	is.Equal(h.ID, hh)
+
+	// Households the user is not a member of cannot be chosen.
+	stranger := newUser(t, s, "stranger@example.com")
+	is.Equal(s.SelectHousehold(ctx(t), stranger.ID, hh), store.ErrNotFound)
+	_, err = s.CurrentHousehold(ctx(t), stranger.ID)
+	is.Equal(err, store.ErrNotFound)
 }
