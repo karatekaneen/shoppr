@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/karatekaneen/shoppr/internal/recur"
 	"github.com/karatekaneen/shoppr/internal/store"
 )
 
@@ -187,7 +188,76 @@ func seed(ctx context.Context, path string) error {
 			return err
 		}
 	}
+	return seedTodos(ctx, st, home.ID, anna.ID, erik.ID, loc, &now)
+}
+
+// seedTodos adds to-do lists with tasks that are overdue, due today,
+// upcoming, repeating, undated and recently done.
+func seedTodos(ctx context.Context, st *store.Store, householdID, anna, erik int64, loc *time.Location, now *time.Time) error {
+	*now = time.Now().Add(-26 * time.Hour)
+	today := recur.Today(time.Now(), loc)
+	on := func(days int) recur.When { return recur.NewWhen(today.AddDays(days)) }
+	at := func(days, hour int) recur.When { return recur.When{Date: today.AddDays(days), Minute: hour * 60} }
+	none := recur.When{Minute: recur.NoTime}
+	every := func(unit recur.Unit, n int, from recur.From) *recur.Rule {
+		return &recur.Rule{Unit: unit, Every: n, From: from}
+	}
+
+	hemmet, err := st.CreateTodoList(ctx, householdID, "Hemmet")
+	if err != nil {
+		return err
+	}
+	garden, err := st.CreateTodoList(ctx, householdID, "Trädgården")
+	if err != nil {
+		return err
+	}
+	tasks := []struct {
+		list   int64
+		input  store.TaskInput
+		doneBy int64 // completed yesterday by this user
+	}{
+		{hemmet.ID, store.TaskInput{Title: "Byt filter i köksfläkten", Note: "Filtret ligger i städskåpet.", AssigneeID: anna,
+			Planned: on(-3), Deadline: none, Rule: every(recur.Monthly, 3, recur.FromCompletion)}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Ta ut soporna", AssigneeID: erik,
+			Planned: at(0, 19), Deadline: none, Rule: &recur.Rule{Unit: recur.Weekly, Every: 1,
+				Weekdays: recur.WeekdaysOf(today.Weekday(), today.AddDays(3).Weekday()), From: recur.FromSchedule}}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Städa badrummet", AssigneeID: anna,
+			Planned: on(0), Deadline: at(1, 18), Rule: every(recur.Weekly, 1, recur.FromSchedule)}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Betala hyran", AssigneeID: anna, Planned: none,
+			Deadline: recur.NewWhen(lastOfMonth(today)), Rule: &recur.Rule{Unit: recur.Monthly, Every: 1, MonthDay: recur.LastDay, From: recur.FromSchedule}}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Vattna blommorna", Planned: on(1), Deadline: none,
+			Rule: every(recur.Daily, 3, recur.FromSchedule)}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Köp present till mormor", AssigneeID: erik, Note: "Hon önskar sig en ny termos.",
+			Planned: none, Deadline: on(6)}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Boka däckbyte", AssigneeID: erik, Planned: on(4), Deadline: on(10)}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Laga cykelpunkan", Planned: none, Deadline: none}, 0},
+		{hemmet.ID, store.TaskInput{Title: "Ring rörmokaren", Planned: on(-1), Deadline: none, AssigneeID: erik}, erik},
+		{garden.ID, store.TaskInput{Title: "Kratta löv", AssigneeID: erik, Planned: on(2), Deadline: none}, 0},
+		{garden.ID, store.TaskInput{Title: "Klipp häcken", Planned: none, Deadline: on(12)}, 0},
+		{garden.ID, store.TaskInput{Title: "Rensa ogräs", Planned: on(5), Deadline: none, Rule: every(recur.Weekly, 2, recur.FromSchedule)}, 0},
+	}
+	for _, t := range tasks {
+		*now = now.Add(time.Minute)
+		creator := anna
+		if t.input.AssigneeID == erik {
+			creator = erik
+		}
+		id, err := st.CreateTask(ctx, householdID, t.list, creator, t.input)
+		if err != nil {
+			return fmt.Errorf("create task %q: %w", t.input.Title, err)
+		}
+		if t.doneBy != 0 {
+			*now = time.Now().Add(-20 * time.Hour)
+			if _, err := st.CompleteTask(ctx, householdID, t.list, id, 0, t.doneBy, today.AddDays(-1)); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+func lastOfMonth(d recur.Date) recur.Date {
+	return recur.NewDate(d.Year(), d.Month()+1, 0)
 }
 
 // aisles is the order of things in the demo store: fruit and vegetables by

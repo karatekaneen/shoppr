@@ -57,11 +57,21 @@ are in English.
   <tr>
     <th>Dark mode</th>
     <th>Swipe to check off</th>
-    <th></th>
+    <th>To-do list</th>
   </tr>
   <tr>
     <td width="33%"><img src="docs/screenshots/13-dark-mode.png" alt="The list in dark mode"></td>
     <td width="33%"><img src="docs/screenshots/14-swipe.png" alt="An item swiped to the right, about to be checked off"></td>
+    <td width="33%"><img src="docs/screenshots/15-todo.png" alt="A to-do list grouped into overdue, today and upcoming"></td>
+  </tr>
+  <tr>
+    <th>Editing a task</th>
+    <th>Manual order</th>
+    <th></th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/16-task.png" alt="A task with a planned date, a deadline, an assignee and a weekly repeat rule"></td>
+    <td width="33%"><img src="docs/screenshots/17-todo-manual.png" alt="A to-do list in the household's own order, with drag handles"></td>
     <td width="33%"></td>
   </tr>
 </table>
@@ -118,13 +128,27 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
 - **Live sync** with server-sent events: a change on one phone shows up on the
   other at once, including a trip starting or stopping. A 30 second poll is
   the fallback.
-- **Offline in the store.** Check-offs made without coverage are kept on the
-  phone and sent when the connection is back; the list page itself is cached
-  so it can be opened offline.
+- **Offline in the store.** Check-offs and completed tasks made without
+  coverage are kept on the phone and sent when the connection is back; list
+  and to-do list pages are cached so they can be opened offline.
 - **History** per month with costs, editable afterwards.
 - **Statistics:** spending per week, which weekdays you shop on, the most
   bought items, records such as the fastest trip, and suggestions for new
   staples (items bought on at least half of the last 10 trips).
+- **To-do lists.** Each household has named to-do lists next to its shopping
+  lists. A task has a title, an optional note, an optional planned date and
+  deadline (each with an optional time), and at most one assignee. Each user
+  sorts a list by date (*Försenat*, *Idag*, *Kommande*, *Utan datum*) or in
+  the household's shared manual order, and *Mina* shows only their own tasks.
+  The start page lists the user's overdue tasks and today's tasks across all
+  households, under *Att göra idag*. Completed one-off tasks stay under
+  *Klart* for 7 days and can be undone.
+- **Repeating tasks** every N days, weeks or months, on chosen weekdays, or on
+  a day of the month (or its last day), counted either from the schedule or
+  from when the task was done. A repeating task has one open occurrence;
+  completing it jumps to the next date in the future, and the deadline keeps
+  its distance to the planned date. The open occurrence can be moved without
+  changing the rule. Each task keeps a log of who did it and when.
 - **PWA** with a web manifest and a service worker that caches static assets.
 
 ## Architecture
@@ -180,9 +204,11 @@ logged and becomes 500.
   server to the browser, so plain HTTP streaming from the standard library is
   enough. Events carry no data, only "this list changed"; the browser then
   fetches the list through the normal, access-checked route.
-- **Offline as a queue, not a sync engine.** Only check-offs work offline.
-  They are idempotent requests (`/check`, `/uncheck`), so replaying them later
-  is safe whatever happened meanwhile.
+- **Offline as a queue, not a sync engine.** Only check-offs and completing
+  tasks work offline. They are idempotent requests (`/check`, `/uncheck`, and
+  `/done/{n}`, `/undone/{n}` keyed by the task's occurrence counter), so
+  replaying them later is safe whatever happened meanwhile: completing an
+  occurrence that is already done changes nothing.
 - **Few dependencies.** See [Conventions](#conventions).
 
 ## Data model
@@ -199,6 +225,13 @@ erDiagram
     trips ||--o{ items : contains
     users ||--o{ items : "added by"
     users ||--o{ sessions : has
+    households ||--o{ todo_lists : owns
+    todo_lists ||--o{ tasks : has
+    users ||--o{ tasks : "assigned to"
+    tasks ||--o{ task_completions : logs
+    users ||--o{ task_completions : "done by"
+    users ||--o{ todo_list_prefs : chooses
+    todo_lists ||--o{ todo_list_prefs : "sorted by"
 ```
 
 - **households:** the tenants. `archived_at` marks a soft delete.
@@ -212,8 +245,22 @@ erDiagram
   next one. `cost` is in öre and optional.
 - **items:** something to buy on a trip; checked items record when.
 - **sessions:** SHA-256 hashes of session tokens, never the tokens themselves.
+- **todo_lists:** a household's to-do list.
+- **tasks:** a task with its open occurrence. `planned_*` and `deadline_*`
+  hold the dates, `repeat_*` the rule, `scheduled_date` the date the rule
+  gave the open occurrence before any move, `deadline_offset` the days from
+  it to the deadline, `occurrence` a counter of completions and `position`
+  the household's manual order. `done_at` marks a completed one-off task.
+- **task_completions:** the log, one row per completed occurrence
+  (`UNIQUE (task_id, occurrence)`), with the dates before completing so that
+  it can be undone.
+- **todo_list_prefs:** each user's sort order (`date` or `manual`) per list.
 
-Times are stored as Unix seconds and shown in `SHOPPR_TIMEZONE`.
+Times are stored as Unix seconds and shown in `SHOPPR_TIMEZONE`. Planned
+dates and deadlines of tasks are the exception: they are calendar dates
+(`YYYY-MM-DD`) with an optional time in minutes after midnight, interpreted in
+`SHOPPR_TIMEZONE`, so that "Saturday" stays Saturday. The date and repeat
+arithmetic lives in the pure package `internal/recur`.
 
 ### Migrations
 
@@ -222,6 +269,14 @@ the binary and applied on start-up. `PRAGMA user_version` records how far a
 database has come. Each migration runs in a transaction with foreign key
 enforcement turned off, so that tables can be rebuilt the way SQLite
 recommends, and `PRAGMA foreign_key_check` must pass before it commits.
+
+Before migrating a database that already has a schema, Shoppr copies it with
+`VACUUM INTO '<db>.pre-v<N>.bak'`, where `N` is the version before the
+migration, and keeps the newest 3 copies. `SHOPPR_BACKUP_BEFORE_MIGRATE=false`
+turns this off. The migration and each applied file are logged. If the
+database's version is newer than the binary knows (an older image started
+after a newer one migrated), Shoppr refuses to start and names the backup to
+restore.
 
 To change the schema, add the next numbered file. Never edit a migration that
 has been released. `TestMigrateSingleHouseholdDatabase` shows how to test a
@@ -233,10 +288,11 @@ Households are the tenants. The rule is simple: **users only ever see
 households they are members of**, and everything else is reached through a
 household.
 
-- Every list route starts with `store.ListForUser`, which finds the list and
+- Every list route starts with `store.ListForUser`, and every to-do list route
+  with `store.TodoListForUser`, which finds the list and
   checks that the signed in user is a member of its active household. Every
   later query is also scoped to that household (`WHERE ... household_id = ?`),
-  so an item, staple or trip from another household is never found even if
+  so an item, staple, trip or task from another household is never found even if
   its id is guessed.
 - Household routes start with `store.Household`, which only finds active
   households the user is a member of.
@@ -249,6 +305,7 @@ household.
 |---|:-:|:-:|
 | See the household, its lists and members | ✓ | ✓ |
 | Use, create, rename and delete lists | ✓ | ✓ |
+| Use, create, rename and delete to-do lists and tasks | ✓ | ✓ |
 | Rename the household | ✓ | ✓ |
 | Invite users and revoke invitations | ✓ | ✓ |
 | Remove other members | ✓ | |
@@ -320,6 +377,16 @@ bars with `style` attributes.
   browser is online again; checking and unchecking the same item offline
   cancels out. The service worker keeps the latest copy of each list page,
   network first, and signing out deletes the copies.
+- **To-do lists** share the same patterns: `todoShell`, the `Tasks` fragment
+  in `#tasks` with an out-of-band toast (undo after completing, with the next
+  date of a repeating task, and after deleting), and an event stream per
+  to-do list (`/todos/{id}/events`). The event hub is keyed by kind and id, so
+  shopping and to-do list ids never collide. Completing a task from the start
+  page sends `HX-Target: my-tasks`, and the server answers with that section
+  only. In manual order, rows are dragged by their handle (pointer events)
+  and the move posts `after` (the task to go after, or 0 for first); the item
+  menu also has *Flytta upp* and *Flytta ner*. The task page shows the repeat
+  controls with Alpine, reading its state from `data-` attributes.
 - **Store order** (`store.LearnStoreOrder`) compares items pairwise on the
   recent trips where both were bought and ranks each by the share of items it
   usually comes before, which works even for items never bought together.
@@ -414,7 +481,8 @@ All configuration is read from environment variables.
 | `SHOPPR_GOOGLE_CLIENT_SECRET` | | OAuth client secret. |
 | `SHOPPR_ALLOWED_EMAILS` | | Comma-separated Google accounts allowed to sign in. Required with Google. |
 | `SHOPPR_DEV_USER` | | Enables a sign-in button for this email. Only allowed with a localhost base URL. |
-| `SHOPPR_TIMEZONE` | `Europe/Stockholm` | Time zone used when showing times. |
+| `SHOPPR_TIMEZONE` | `Europe/Stockholm` | Time zone used when showing times, and for the dates of tasks. |
+| `SHOPPR_BACKUP_BEFORE_MIGRATE` | `true` | Copy the database to `<db>.pre-v<N>.bak` before applying migrations. The newest 3 copies are kept. |
 | `SHOPPR_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. List refreshes and event streams log at `debug`. |
 | `SHOPPR_LOG_FORMAT` | `text` | `text` or `json`. |
 
@@ -446,7 +514,21 @@ tailscale serve --bg 8080
 Then set `SHOPPR_BASE_URL=https://<machine>.<tailnet>.ts.net`. Back up the
 database file (and its `-wal` file) or use `sqlite3 shoppr.db ".backup ..."`.
 
-Whether to run the binary with systemd or in Docker is still open.
+### Rollouts with Flux
+
+Migrations run when the app starts, so a new image migrates the database
+itself; nothing has to be run by hand.
+
+- SQLite allows one writer process. Run a single replica and give the
+  Deployment `strategy: Recreate` (or use a StatefulSet), so that the old and
+  the new pod never use the database file at the same time.
+- Keep `SHOPPR_BACKUP_BEFORE_MIGRATE` on and the backups on the same volume
+  as the database.
+- **Rolling back** an image that migrated the database: scale to zero,
+  restore the backup (`cp shoppr.db.pre-v<N>.bak shoppr.db` and delete the
+  `-wal` and `-shm` files), then pin the old image in Git and let Flux roll it
+  out. Without the restore, the old image refuses to start because the schema
+  is newer than it knows.
 
 ## Conventions
 

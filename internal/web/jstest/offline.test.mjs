@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { enqueue, pending, flush, KEY } = require("../static/offline.js");
+const { enqueue, pending, flush, opposite, KEY } = require("../static/offline.js");
 
 function memoryStorage() {
   const data = new Map();
@@ -30,9 +30,33 @@ test("checking and unchecking the same item cancels out", () => {
   assert.equal(s.raw(), undefined); // nothing left in storage
 });
 
+test("queues task completions and cancels them against undoing", () => {
+  const s = memoryStorage();
+  assert.equal(enqueue(s, "/todos/1/tasks/2/done/0"), 1);
+  assert.equal(enqueue(s, "/todos/1/tasks/3/done/4"), 2);
+  assert.equal(enqueue(s, "/todos/1/tasks/3/undone/4"), 1);
+  // Another occurrence of the same task is a different request.
+  assert.equal(enqueue(s, "/todos/1/tasks/2/undone/1"), 2);
+  assert.equal(enqueue(s, "/lists/1/items/2/check"), 3); // shopping items alongside
+});
+
+test("opposite undoes a request", () => {
+  assert.equal(opposite("/lists/1/items/2/check"), "/lists/1/items/2/uncheck");
+  assert.equal(opposite("/lists/1/items/2/uncheck"), "/lists/1/items/2/check");
+  assert.equal(opposite("/todos/1/tasks/2/done/5"), "/todos/1/tasks/2/undone/5");
+  assert.equal(opposite("/todos/1/tasks/2/undone/5"), "/todos/1/tasks/2/done/5");
+});
+
 test("only accepts same-origin check-off paths", () => {
   const s = memoryStorage();
-  for (const bad of ["https://evil.example.com/lists/1/items/2/check", "/lists/1/delete", "/lists/1/items/2/check?x=1"]) {
+  for (const bad of [
+    "https://evil.example.com/lists/1/items/2/check",
+    "/lists/1/delete",
+    "/lists/1/items/2/check?x=1",
+    "/todos/1/tasks/2/delete",
+    "/todos/1/tasks/2/done",
+    "/todos/1/tasks/2/done/1/x",
+  ]) {
     assert.throws(() => enqueue(s, bad));
   }
   assert.equal(pending(s), 0);

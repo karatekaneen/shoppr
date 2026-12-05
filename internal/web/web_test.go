@@ -635,6 +635,8 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 	owner.htmx(http.MethodPost, "/lists/1/items/1/check", nil)
 	owner.post("/lists/1/stop", url.Values{"cost": {"100"}}) // trip 1 is finished, trip 2 is open
 	owner.htmx(http.MethodPost, "/lists/1/items", url.Values{"name": {"Bröd"}})
+	owner.post("/households/1/todos", url.Values{"name": {"Hemmet"}})
+	owner.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Städa"}})
 	invitee := app.as("invitee@example.com")
 	owner.post("/households/1/invitations", url.Values{"user": {"2"}})
 
@@ -672,8 +674,23 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 		{"GET", "/lists/1/history/1"},
 		{"POST", "/lists/1/history/1/cost"},
 		{"GET", "/lists/1/stats"},
+		{"POST", "/households/1/todos"},
+		{"GET", "/todos/1"},
+		{"GET", "/todos/1/tasks"},
+		{"POST", "/todos/1/tasks"},
+		{"GET", "/todos/1/events"},
+		{"GET", "/todos/1/tasks/1"},
+		{"POST", "/todos/1/tasks/1"},
+		{"POST", "/todos/1/tasks/1/done/0"},
+		{"POST", "/todos/1/tasks/1/undone/0"},
+		{"POST", "/todos/1/tasks/1/reorder"},
+		{"POST", "/todos/1/tasks/1/delete"},
+		{"POST", "/todos/1/sort"},
+		{"GET", "/todos/1/settings"},
+		{"POST", "/todos/1/rename"},
+		{"POST", "/todos/1/delete"},
 	}
-	form := url.Values{"name": {"Intrång"}, "user": {"3"}, "cost": {"1"}, "quantity": {"1"}}
+	form := url.Values{"name": {"Intrång"}, "title": {"Intrång"}, "user": {"3"}, "cost": {"1"}, "quantity": {"1"}, "sort": {"manual"}}
 	for _, rt := range routes {
 		var resp response
 		if rt.method == "GET" {
@@ -696,6 +713,9 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 	is.True(strings.Contains(owner.get("/lists/1/settings").body, "Ta bort Kaffe"))
 	is.True(strings.Contains(owner.get("/lists/1/history").body, "100 kr"))
 	is.True(strings.Contains(invitee.get("/").body, "owner bjöd in dig")) // invitation intact
+	todo := owner.get("/todos/1").body
+	is.True(strings.Contains(todo, `<span class="name">Städa</span>`))
+	is.True(!strings.Contains(todo, "Intrång"))
 }
 
 func TestCheckAndUncheckAreIdempotent(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/matryer/is"
 
+	"github.com/karatekaneen/shoppr/internal/recur"
 	"github.com/karatekaneen/shoppr/internal/store"
 )
 
@@ -114,4 +115,33 @@ func TestDueStaplesAreShownFirst(t *testing.T) {
 	is.True(strings.Index(html, "Mjölk") > due && strings.Index(html, "Mjölk") < rest)
 	is.True(strings.Index(html, "Smör") > rest) // on the list, so not suggested again
 	is.Equal(strings.Count(html, `class="chip due"`), 1)
+}
+
+func TestRuleLabel(t *testing.T) {
+	is := is.New(t)
+	is.Equal(ruleLabel(&recur.Rule{Unit: recur.Daily, Every: 1, From: recur.FromSchedule}), "Varje dag")
+	is.Equal(ruleLabel(&recur.Rule{Unit: recur.Daily, Every: 2, From: recur.FromSchedule}), "Varannan dag")
+	is.Equal(ruleLabel(&recur.Rule{Unit: recur.Weekly, Every: 1, Weekdays: recur.WeekdaysOf(time.Monday, time.Thursday), From: recur.FromSchedule}),
+		"Varje vecka, mån och tor")
+	is.Equal(ruleLabel(&recur.Rule{Unit: recur.Monthly, Every: 1, MonthDay: 25, From: recur.FromSchedule}), "Varje månad, den 25:e")
+	is.Equal(ruleLabel(&recur.Rule{Unit: recur.Monthly, Every: 1, MonthDay: recur.LastDay, From: recur.FromSchedule}), "Varje månad, sista dagen")
+	is.Equal(ruleLabel(&recur.Rule{Unit: recur.Monthly, Every: 3, From: recur.FromCompletion}), "Var 3:e månad efter senast")
+	is.Equal(ruleLabel(nil), "")
+}
+
+func TestOrdinal(t *testing.T) {
+	is := is.New(t)
+	for n, want := range map[int]string{1: "1:a", 2: "2:a", 3: "3:e", 11: "11:e", 12: "12:e", 21: "21:a", 22: "22:a", 31: "31:a"} {
+		is.Equal(ordinal(n), want)
+	}
+}
+
+func TestDayLabel(t *testing.T) {
+	is := is.New(t)
+	today := recur.NewDate(2026, 12, 5)
+	is.Equal(dayLabel(today, today), "Idag")
+	is.Equal(dayLabel(today, today.AddDays(1)), "Imorgon")
+	is.Equal(dayLabel(today, today.AddDays(-1)), "Igår")
+	is.Equal(dayLabel(today, today.AddDays(7)), "lör 12 dec")
+	is.Equal(dayLabel(today, today.AddDays(30)), "mån 4 jan 2027")
 }

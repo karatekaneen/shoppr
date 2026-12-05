@@ -59,7 +59,8 @@ They must never fall behind the app.
 ## Rules that keep the app secure
 
 - **Tenancy.** Every handler for a list starts with `listFromPath`
-  (`store.ListForUser`); every handler for a household starts with
+  (`store.ListForUser`), every handler for a to-do list with `todoFromPath`
+  (`store.TodoListForUser`); every handler for a household starts with
   `householdFromPath` (`store.Household`), or calls a store method that checks
   the user itself. Every store query on list data is scoped by household id.
   Never look anything up by id alone.
@@ -82,8 +83,9 @@ They must never fall behind the app.
   `s.events.publish(listID)` (item changes do it through `renderItems`).
   Events never carry data: the browser refetches through the normal routes.
 - **Offline replay.** Requests that the browser may queue offline must be
-  idempotent and match the allow-list in `static/offline.js` (today only
-  `/check` and `/uncheck`).
+  idempotent and match the allow-list in `static/offline.js` (today
+  `/check` and `/uncheck` on items, and `/done/{n}` and `/undone/{n}` on
+  tasks, keyed by the occurrence they complete).
 
 ## Data
 
@@ -94,3 +96,6 @@ They must never fall behind the app.
 - **Money** is stored in öre (`int64`) and parsed and formatted with
   `internal/money`.
 - **Times** are stored as Unix seconds and shown in the configured time zone.
+  The exception is the planned date and deadline of a task: calendar dates
+  (`YYYY-MM-DD`) plus optional minutes after midnight, handled by
+  `internal/recur`.

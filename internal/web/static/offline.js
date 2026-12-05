@@ -28,26 +28,41 @@
     }
   }
 
-  // Only same-origin item check-offs may be queued.
-  const ALLOWED = /^\/lists\/\d+\/items\/\d+\/(check|uncheck)$/;
+  // Only same-origin check-offs of shopping items and completions of tasks
+  // may be queued. Both kinds of request are idempotent.
+  const ALLOWED = /^(\/lists\/\d+\/items\/\d+\/(check|uncheck)|\/todos\/\d+\/tasks\/\d+\/(done|undone)\/\d+)$/;
+
+  // target names what a request acts on: the item, or the task occurrence,
+  // so that a request and its opposite can be recognised.
+  function target(path) {
+    return path.replace(/\/(check|uncheck)$/, "").replace(/\/(done|undone)\/(\d+)$/, "/$2");
+  }
 
   // enqueue adds a request path to the queue and returns the queue length.
-  // A path that undoes the previous queued request for the same item cancels
-  // it instead, so checking and unchecking offline sends nothing.
+  // A path that undoes the previous queued request for the same item (or
+  // task occurrence) cancels it instead, so checking and unchecking offline
+  // sends nothing.
   function enqueue(storage, path) {
     if (!ALLOWED.test(path)) {
       throw new Error("not a check-off: " + path);
     }
     const queue = load(storage);
-    const item = path.replace(/\/(check|uncheck)$/, "");
     const last = queue.length > 0 ? queue[queue.length - 1] : null;
-    if (last !== null && last.replace(/\/(check|uncheck)$/, "") === item && last !== path) {
+    if (last !== null && target(last) === target(path) && last !== path) {
       queue.pop();
     } else {
       queue.push(path);
     }
     save(storage, queue);
     return queue.length;
+  }
+
+  // opposite returns the request that undoes path.
+  function opposite(path) {
+    if (/\/uncheck$/.test(path)) return path.replace(/\/uncheck$/, "/check");
+    if (/\/check$/.test(path)) return path.replace(/\/check$/, "/uncheck");
+    if (/\/undone\/\d+$/.test(path)) return path.replace(/\/undone\/(\d+)$/, "/done/$1");
+    return path.replace(/\/done\/(\d+)$/, "/undone/$1");
   }
 
   function pending(storage) {
@@ -72,7 +87,7 @@
     return queue.length;
   }
 
-  const api = { enqueue, pending, flush, KEY };
+  const api = { enqueue, pending, flush, opposite, KEY };
   root.ShopprOffline = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

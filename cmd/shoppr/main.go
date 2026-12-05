@@ -35,6 +35,7 @@ type config struct {
 	allowed      []string
 	devUser      string
 	timezone     string
+	backup       bool
 	logLevel     slog.Level
 	logJSON      bool
 }
@@ -49,6 +50,14 @@ func loadConfig() (config, error) {
 		devUser:      os.Getenv("SHOPPR_DEV_USER"),
 		timezone:     env("SHOPPR_TIMEZONE", "Europe/Stockholm"),
 		logJSON:      os.Getenv("SHOPPR_LOG_FORMAT") == "json",
+	}
+	switch v := env("SHOPPR_BACKUP_BEFORE_MIGRATE", "true"); v {
+	case "true":
+		cfg.backup = true
+	case "false":
+		cfg.backup = false
+	default:
+		return config{}, fmt.Errorf("SHOPPR_BACKUP_BEFORE_MIGRATE: want true or false, got %q", v)
 	}
 	for email := range strings.SplitSeq(os.Getenv("SHOPPR_ALLOWED_EMAILS"), ",") {
 		if email = strings.TrimSpace(email); email != "" {
@@ -93,7 +102,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	st, err := store.Open(ctx, cfg.dbPath)
+	storeOpts := []store.Option{store.WithLogger(log)}
+	if !cfg.backup {
+		storeOpts = append(storeOpts, store.WithoutBackup())
+	}
+	st, err := store.Open(ctx, cfg.dbPath, storeOpts...)
 	if err != nil {
 		return err
 	}

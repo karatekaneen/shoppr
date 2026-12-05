@@ -130,6 +130,21 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /lists/{list}/history/{trip}", s.authed(s.tripPage))
 	mux.Handle("POST /lists/{list}/history/{trip}/cost", s.authed(s.setTripCost))
 	mux.Handle("GET /lists/{list}/stats", s.authed(s.statsPage))
+	mux.Handle("POST /households/{household}/todos", s.authed(s.createTodoList))
+	mux.Handle("GET /todos/{todo}", s.authed(s.todoView))
+	mux.Handle("GET /todos/{todo}/tasks", s.authed(s.tasksPartial))
+	mux.Handle("POST /todos/{todo}/tasks", s.authed(s.addTask))
+	mux.Handle("GET /todos/{todo}/events", s.authed(s.todoEvents))
+	mux.Handle("GET /todos/{todo}/tasks/{task}", s.authed(s.taskPage))
+	mux.Handle("POST /todos/{todo}/tasks/{task}", s.authed(s.saveTask))
+	mux.Handle("POST /todos/{todo}/tasks/{task}/done/{n}", s.authed(s.completeTask))
+	mux.Handle("POST /todos/{todo}/tasks/{task}/undone/{n}", s.authed(s.uncompleteTask))
+	mux.Handle("POST /todos/{todo}/tasks/{task}/reorder", s.authed(s.reorderTask))
+	mux.Handle("POST /todos/{todo}/tasks/{task}/delete", s.authed(s.deleteTask))
+	mux.Handle("POST /todos/{todo}/sort", s.authed(s.setTodoSort))
+	mux.Handle("GET /todos/{todo}/settings", s.authed(s.todoSettingsPage))
+	mux.Handle("POST /todos/{todo}/rename", s.authed(s.renameTodoList))
+	mux.Handle("POST /todos/{todo}/delete", s.authed(s.deleteTodoList))
 	mux.Handle("/", s.handle(func(http.ResponseWriter, *http.Request) error { return store.ErrNotFound }))
 
 	csrf := http.NewCrossOriginProtection()
@@ -308,11 +323,11 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// List pages are kept so that a list can be opened in a store without
+// List and to-do list pages are kept so that a list can be opened without
 // coverage. They are fetched from the network first and only served from the
 // cache when the network fails. Signing out deletes the copies.
 const PAGES = "shoppr-pages";
-const LIST_PAGE = /^\/lists\/\d+$/;
+const LIST_PAGE = /^\/(lists|todos)\/\d+$/;
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);

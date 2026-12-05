@@ -28,12 +28,19 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request, u store.User) erro
 		return err
 	}
 	view := views.HomeView{Invitations: invitations}
+	if view.MyTasks, err = s.myTasks(r, u); err != nil {
+		return err
+	}
 	for _, h := range households {
 		lists, err := s.store.ListOverviews(ctx, h.ID)
 		if err != nil {
 			return err
 		}
-		view.Households = append(view.Households, views.HouseholdLists{Household: h, Lists: lists})
+		todos, err := s.todoOverviews(r, h.ID)
+		if err != nil {
+			return err
+		}
+		view.Households = append(view.Households, views.HouseholdLists{Household: h, Lists: lists, Todos: todos})
 	}
 	if view.Archived, err = s.store.ArchivedHouseholds(ctx, u.ID); err != nil {
 		return err
@@ -172,7 +179,7 @@ func (s *Server) listView(w http.ResponseWriter, r *http.Request, u store.User) 
 // responds with the items partial, followed by an out-of-band toast. A nil
 // toast clears the previous one.
 func (s *Server) renderItems(w http.ResponseWriter, r *http.Request, u store.User, l store.List, toast templ.Component) error {
-	s.events.publish(l.ID)
+	s.events.publish(listTopic(l.ID))
 	view, err := s.loadItemsView(r, u, l)
 	if err != nil {
 		return err
@@ -285,7 +292,7 @@ func (s *Server) moveItem(w http.ResponseWriter, r *http.Request, u store.User) 
 	if err != nil {
 		return err
 	}
-	s.events.publish(target.ID)
+	s.events.publish(listTopic(target.ID))
 	return s.renderItems(w, r, u, l, views.Toast(views.Moved(it, target)))
 }
 
@@ -320,7 +327,7 @@ func (s *Server) startTrip(w http.ResponseWriter, r *http.Request, u store.User)
 	if _, err := s.store.StartTrip(r.Context(), l.HouseholdID, l.ID); err != nil && !isConflict(err) {
 		return err
 	}
-	s.events.publish(l.ID)
+	s.events.publish(listTopic(l.ID))
 	redirect(w, r, listURL(l.ID))
 	return nil
 }
@@ -337,7 +344,7 @@ func (s *Server) stopTrip(w http.ResponseWriter, r *http.Request, u store.User) 
 	if _, err := s.store.StopTrip(r.Context(), l.HouseholdID, l.ID, cost); err != nil && !isConflict(err) {
 		return err
 	}
-	s.events.publish(l.ID)
+	s.events.publish(listTopic(l.ID))
 	redirect(w, r, listURL(l.ID))
 	return nil
 }
@@ -362,7 +369,7 @@ func (s *Server) renameList(w http.ResponseWriter, r *http.Request, u store.User
 	if err := s.store.RenameList(r.Context(), l.HouseholdID, l.ID, r.FormValue("name")); err != nil {
 		return err
 	}
-	s.events.publish(l.ID)
+	s.events.publish(listTopic(l.ID))
 	redirect(w, r, listURL(l.ID)+"/settings")
 	return nil
 }
@@ -376,7 +383,7 @@ func (s *Server) deleteList(w http.ResponseWriter, r *http.Request, u store.User
 		return err
 	}
 	s.log.InfoContext(r.Context(), "list deleted", "list_id", l.ID, "user_id", u.ID)
-	s.events.publish(l.ID)
+	s.events.publish(listTopic(l.ID))
 	redirect(w, r, "/")
 	return nil
 }
@@ -398,7 +405,7 @@ func (s *Server) addStaple(w http.ResponseWriter, r *http.Request, u store.User)
 	if err := s.store.AddStaple(r.Context(), l.HouseholdID, l.ID, r.FormValue("name")); err != nil {
 		return err
 	}
-	s.events.publish(l.ID)
+	s.events.publish(listTopic(l.ID))
 	redirect(w, r, stapleReturnURL(r, l.ID))
 	return nil
 }
@@ -415,7 +422,7 @@ func (s *Server) deleteStaple(w http.ResponseWriter, r *http.Request, u store.Us
 	if err := s.store.DeleteStaple(r.Context(), l.HouseholdID, l.ID, stapleID); err != nil {
 		return err
 	}
-	s.events.publish(l.ID)
+	s.events.publish(listTopic(l.ID))
 	redirect(w, r, stapleReturnURL(r, l.ID))
 	return nil
 }

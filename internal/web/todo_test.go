@@ -1,0 +1,227 @@
+package web_test
+
+import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/matryer/is"
+)
+
+// newTodoApp signs in the development user, who gets user id 1, with a
+// household and a to-do list.
+func newTodoApp(t *testing.T) *testApp {
+	t.Helper()
+	app := newDevApp(t)
+	app.devLogin()
+	app.createHousehold("Hemmet")
+	if resp := app.post("/households/1/todos", url.Values{"name": {"Hemmet"}}); resp.header.Get("Location") != "/todos/1" {
+		t.Fatalf("create to-do list: status %d, location %q", resp.status, resp.header.Get("Location"))
+	}
+	return app
+}
+
+func today() string    { return time.Now().In(time.Local).Format("2006-01-02") }
+func tomorrow() string { return time.Now().In(time.Local).AddDate(0, 0, 1).Format("2006-01-02") }
+
+func TestTodoFlow(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+
+	is.True(strings.Contains(app.get("/").body, `href="/todos/1"`))
+
+	resp := app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Ring rörmokaren"}})
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, `<span class="name">Ring rörmokaren</span>`))
+	is.True(strings.Contains(resp.body, "Utan datum"))
+	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/done/0"`))
+
+	// The edit page sets a note, dates, a time and the assignee.
+	page := app.get("/todos/1/tasks/1").body
+	is.True(strings.Contains(page, `value="Ring rörmokaren"`))
+	is.True(strings.Contains(page, `<option value="1">dev</option>`))
+	resp = app.post("/todos/1/tasks/1", url.Values{
+		"title":         {"Ring rörmokaren"},
+		"note":          {"Droppar i köket"},
+		"planned_date":  {today()},
+		"planned_time":  {"23:59"},
+		"deadline_date": {tomorrow()},
+		"assignee":      {"1"},
+	})
+	is.Equal(resp.status, http.StatusSeeOther)
+	is.Equal(resp.header.Get("Location"), "/todos/1")
+	page = app.get("/todos/1").body
+	is.True(strings.Contains(page, "Idag 23:59"))
+	is.True(strings.Contains(page, "Senast Imorgon"))
+	is.True(strings.Contains(page, `class="avatar c1" title="dev"`))
+	is.True(strings.Contains(app.get("/").body, "Att göra idag")) // the start page lists it
+
+	// Invalid input is refused.
+	is.Equal(app.post("/todos/1/tasks/1", url.Values{"title": {""}}).status, http.StatusBadRequest)
+	is.Equal(app.post("/todos/1/tasks/1", url.Values{"title": {"x"}, "planned_time": {"10:00"}}).status, http.StatusBadRequest)
+	is.Equal(app.post("/todos/1/tasks/1", url.Values{"title": {"x"}, "repeat": {"week"}}).status, http.StatusBadRequest) // no date
+	is.Equal(app.post("/todos/1/tasks/1", url.Values{"title": {"x"}, "assignee": {"99"}}).status, http.StatusBadRequest)
+
+	// Completing shows an undo toast; the task moves to "Klart".
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/done/0", nil)
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, `class="item task checked"`))
+	is.True(strings.Contains(resp.body, "Klart"))
+	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/undone/0"`))
+	is.True(strings.Contains(resp.body, "klar"))
+	is.True(!strings.Contains(app.get("/").body, "Att göra idag"))
+
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/undone/0", nil)
+	is.True(!strings.Contains(resp.body, `checked"`))
+	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/done/0"`))
+
+	// The log shows who did it.
+	app.htmx(http.MethodPost, "/todos/1/tasks/1/done/0", nil)
+	is.True(strings.Contains(app.get("/todos/1/tasks/1").body, "Gjort"))
+
+	// Deleting can be undone by creating the task again from its fields.
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/delete", nil)
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "borttagen"))
+	is.True(strings.Contains(resp.body, `name="note" value="Droppar i köket"`))
+	is.True(strings.Contains(resp.body, `name="planned_time" value="23:59"`))
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{
+		"title": {"Ring rörmokaren"}, "note": {"Droppar i köket"}, "planned_date": {today()}, "planned_time": {"23:59"},
+	})
+	is.True(strings.Contains(resp.body, "Ring rörmokaren"))
+}
+
+func TestRepeatingTaskMovesOn(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Ta ut soporna"}})
+	resp := app.post("/todos/1/tasks/1", url.Values{
+		"title":        {"Ta ut soporna"},
+		"planned_date": {today()},
+		"repeat":       {"day"},
+		"every":        {"2"},
+		"from":         {"schedule"},
+		"weekday":      {"1"}, // ignored: not a weekly rule
+	})
+	is.Equal(resp.status, http.StatusSeeOther)
+	page := app.get("/todos/1/tasks/1").body
+	is.True(strings.Contains(page, `<option value="day" selected>`))
+	is.True(strings.Contains(page, `name="only_this"`))
+
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/done/0", nil)
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.Contains(resp.body, "nästa"))                               // the toast tells when
+	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/done/1"`))   // the next occurrence is open
+	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/undone/0"`)) // undo in the toast
+	is.True(strings.Contains(resp.body, "Varannan dag"))                        // the rule, for screen readers
+	is.True(!strings.Contains(resp.body, `class="item task checked"`))
+
+	// Replaying the completion, e.g. from an offline queue, changes nothing.
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/1/done/0", nil)
+	is.True(strings.Contains(resp.body, `hx-post="/todos/1/tasks/1/done/1"`))
+	is.True(!strings.Contains(resp.body, "nästa"))
+}
+
+func TestManualOrderAndFilter(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	for _, title := range []string{"Alfa", "Beta", "Gamma"} {
+		app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {title}})
+	}
+	resp := app.post("/todos/1/sort", url.Values{"sort": {"manual"}, "mine": {"1"}})
+	is.Equal(resp.header.Get("Location"), "/todos/1?mine=1")
+	page := app.get("/todos/1").body
+	is.True(strings.Contains(page, `data-reorder="/todos/1/tasks/1/reorder"`))
+	is.True(strings.Contains(page, "Flytta ner"))
+
+	resp = app.htmx(http.MethodPost, "/todos/1/tasks/3/reorder", url.Values{"after": {"0"}})
+	is.Equal(resp.status, http.StatusOK)
+	gamma, alfa := strings.Index(resp.body, ">Gamma<"), strings.Index(resp.body, ">Alfa<")
+	is.True(gamma >= 0 && gamma < alfa)
+	is.Equal(app.htmx(http.MethodPost, "/todos/1/tasks/3/reorder", url.Values{"after": {"x"}}).status, http.StatusBadRequest)
+
+	// The sort order is the user's own.
+	other := app.as("other@example.com")
+	app.post("/households/1/invitations", url.Values{"user": {"2"}})
+	other.post("/invitations/1/accept", nil)
+	is.True(!strings.Contains(other.get("/todos/1").body, "data-reorder"))
+
+	// "Mina" shows only the user's own tasks, also after a change.
+	app.post("/todos/1/tasks/1", url.Values{"title": {"Alfa"}, "assignee": {"1"}})
+	page = app.get("/todos/1?mine=1").body
+	is.True(strings.Contains(page, ">Alfa<"))
+	is.True(!strings.Contains(page, ">Beta<"))
+	resp = app.do(http.MethodPost, "/todos/1/tasks/2/reorder", url.Values{"after": {"0"}},
+		map[string]string{"HX-Request": "true", "HX-Current-URL": app.server.URL + "/todos/1?mine=1"})
+	is.True(!strings.Contains(resp.body, ">Beta<"))
+	is.True(strings.Contains(resp.body, `hx-get="/todos/1/tasks?mine=1"`))
+}
+
+func TestTodoSettings(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	resp := app.post("/todos/1/rename", url.Values{"name": {"Bilen"}})
+	is.Equal(resp.header.Get("Location"), "/todos/1/settings")
+	is.True(strings.Contains(app.get("/").body, "Bilen"))
+	is.Equal(app.post("/todos/1/rename", url.Values{"name": {" "}}).status, http.StatusBadRequest)
+
+	resp = app.post("/todos/1/delete", nil)
+	is.Equal(resp.header.Get("Location"), "/")
+	is.Equal(app.get("/todos/1").status, http.StatusNotFound)
+}
+
+func TestStartPageCompletesMyTasks(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Vattna blommorna"}})
+	app.post("/todos/1/tasks/1", url.Values{"title": {"Vattna blommorna"}, "planned_date": {today()}, "assignee": {"1"}})
+
+	home := app.get("/").body
+	is.True(strings.Contains(home, `id="my-tasks"`))
+	is.True(strings.Contains(home, "Vattna blommorna"))
+	is.True(!strings.Contains(home, "Hemmet · Hemmet")) // one household: no need to name it
+	is.True(strings.Contains(home, "1 uppgift · 1 idag"))
+
+	// Completing from the start page refreshes only its section.
+	resp := app.do(http.MethodPost, "/todos/1/tasks/1/done/0", nil,
+		map[string]string{"HX-Request": "true", "HX-Target": "my-tasks"})
+	is.Equal(resp.status, http.StatusOK)
+	is.True(strings.HasPrefix(resp.body, `<section id="my-tasks"`))
+	is.True(!strings.Contains(resp.body, "Vattna blommorna"))
+}
+
+func TestEventsAreSentWhenATodoListChanges(t *testing.T) {
+	is := is.New(t)
+	app := newDevApp(t)
+	anna := app.as("anna@example.com")
+	anna.createHousehold("Hemmet")
+	anna.post("/households/1/lists", url.Values{"name": {"ICA"}})
+	anna.post("/households/1/todos", url.Values{"name": {"Hemmet"}})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, app.server.URL+"/todos/1/events", nil)
+	is.NoErr(err)
+	resp, err := anna.client.Do(req)
+	is.NoErr(err)
+	defer resp.Body.Close()
+	is.Equal(resp.Header.Get("Content-Type"), "text/event-stream")
+
+	lines := bufio.NewScanner(resp.Body)
+	readUntil := func(want string) bool {
+		for lines.Scan() {
+			if lines.Text() == want {
+				return true
+			}
+		}
+		return false
+	}
+	is.True(readUntil("retry: 3000"))
+
+	anna.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {"Städa"}})
+	is.True(readUntil("event: change"))
+}

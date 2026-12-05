@@ -1,11 +1,11 @@
 # Spec: to-do lists and migrations on start-up
 
-Status: **draft for approval**. Nothing here is implemented yet.
+Status: **implemented**.
 
 Households get to-do lists next to their shopping lists. A task can have a
 planned date and a deadline, an assignee, and a repeat rule. The decisions
-below were made with the product owner. Sections marked **Open** still need
-an answer.
+below were made with the product owner, including the answers to the
+questions that were open in the draft (marked **Decided**).
 
 ## Scope
 
@@ -94,9 +94,8 @@ deadline (date, then time), then by title.
 A date without a time has passed when that day has ended. A date with a time
 has passed when that time has passed.
 
-**Open:** a task whose planned date has passed but whose deadline lies ahead
-is placed under "Idag" here. Is that right, or should such tasks be shown as
-"Försenat"?
+**Decided:** a task whose planned date has passed but whose deadline lies
+ahead is placed under "Idag".
 
 ## Repeat rules
 
@@ -134,9 +133,9 @@ after both the open occurrence's scheduled date and today. This keeps
 The next occurrence is the completion date + N units. The weekday and month
 day choices are not offered for this mode.
 
-**Open:** that restriction is a proposal. When an interval is counted from
-when the task was done, "every 2 weeks on Monday and Thursday" has no obvious
-meaning. Is the restriction OK?
+**Decided:** counting from completion allows only plain intervals, because
+"every 2 weeks on Monday and Thursday, counted from when it was done" has no
+obvious meaning.
 
 ### Moving the open occurrence
 
@@ -356,10 +355,9 @@ Tests:
 - Start-up is refused for a schema that is too new.
 - Migration 0004 runs against a database in the 0003 shape with data.
 
-**Open:** a refused start (point 3) makes an image rollback crash-loop until
-the backup is restored. This migration only adds tables, so the old binary
-would actually cope. Should the app refuse to start, or only log a warning?
-I suggest refusing, because a later migration may not be additive.
+**Decided:** the app refuses to start against a schema that is too new, even
+though a refused start makes an image rollback crash-loop until the backup is
+restored, because a later migration may not be additive.
 
 ## Tests
 

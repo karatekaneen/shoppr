@@ -33,7 +33,9 @@ type Page struct {
 // HomeView is the data of the start page.
 type HomeView struct {
 	Invitations []store.Invitation
-	Households  []HouseholdLists
+	// MyTasks are the user's overdue tasks and today's tasks.
+	MyTasks    MyTasksView
+	Households []HouseholdLists
 	// Archived holds archived households the user owns and can restore.
 	Archived []store.Household
 }
@@ -42,6 +44,7 @@ type HomeView struct {
 type HouseholdLists struct {
 	Household store.Household
 	Lists     []store.ListOverview
+	Todos     []TodoOverview
 }
 
 // HouseholdView is the data of a household's page.

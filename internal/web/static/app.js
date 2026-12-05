@@ -109,26 +109,31 @@
     }));
   });
 
-  // Live updates. The item list names its event stream in data-events; each
-  // "change" event makes it refresh itself through htmx. The list also polls
+  // Live updates. The refreshed part of a page (the items of a shopping list
+  // or the tasks of a to-do list) names its event stream in data-events;
+  // each "change" event makes it refresh itself through htmx. It also polls
   // every 30 seconds in case the stream is down.
   let source = null;
   let sourceURL = null;
 
-  // refreshItems refreshes the item list once, shortly after the last of a
+  function liveList() {
+    return document.querySelector("[data-events]");
+  }
+
+  // refreshItems refreshes the live list once, shortly after the last of a
   // burst of calls, so that several quick changes cause a single request.
   let refreshTimer = null;
   function refreshItems() {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
-      const items = document.getElementById("items");
-      if (items && window.htmx) window.htmx.trigger(items, "refresh");
+      const list = liveList();
+      if (list && window.htmx) window.htmx.trigger(list, "refresh");
     }, 150);
   }
 
   function connectEvents() {
-    const items = document.getElementById("items");
-    const url = items ? items.dataset.events : null;
+    const list = liveList();
+    const url = list ? list.dataset.events : null;
     if (url === sourceURL) return;
     if (source) source.close();
     source = null;
@@ -150,7 +155,7 @@
   // menu does not close under the finger.
   document.addEventListener("htmx:beforeRequest", (event) => {
     const elt = event.detail.elt;
-    if (elt && elt.id === "items" && document.querySelector('[data-menu-open="true"]')) {
+    if (elt && elt.hasAttribute && elt.hasAttribute("data-events") && (dragging || document.querySelector('[data-menu-open="true"]'))) {
       event.preventDefault();
     }
   });
@@ -192,8 +197,9 @@
     banner.hidden = !offline && waiting === 0;
   }
 
-  function opposite(path) {
-    return path.endsWith("/uncheck") ? path.replace(/\/uncheck$/, "/check") : path.replace(/\/check$/, "/uncheck");
+  // undoes reports whether a queued request takes a check-off back.
+  function undoes(path) {
+    return /\/(uncheck|undone\/\d+)$/.test(path);
   }
 
   document.addEventListener("htmx:sendError", (event) => {
@@ -208,13 +214,13 @@
     const item = button.closest(".item");
     // The tap already toggled the item optimistically; make sure it shows
     // what the queued request will do.
-    const checked = !path.endsWith("/uncheck");
+    const checked = !undoes(path);
     item.classList.toggle("checked", checked);
     item.classList.remove("optimistic");
     item.classList.add("pending");
     button.setAttribute("aria-pressed", String(checked));
     // The next tap should do the opposite; htmx re-reads changed attributes.
-    button.setAttribute("hx-post", opposite(path));
+    button.setAttribute("hx-post", queue.opposite(path));
     window.htmx.process(button);
     updateConnection();
   });
@@ -314,7 +320,7 @@
   const root = document.documentElement;
 
   function isBackground(elt) {
-    return elt && elt.id === "items";
+    return elt && elt.hasAttribute && elt.hasAttribute("data-events");
   }
 
   function requestEnded() {
@@ -349,7 +355,7 @@
     if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
     const t = event.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    const input = document.querySelector(".add-item input[name=name]");
+    const input = document.querySelector(".add-item .picker input");
     if (!input) return;
     event.preventDefault();
     input.focus();
@@ -376,7 +382,7 @@
   document.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" || !event.isPrimary) return;
     const item = event.target.closest && event.target.closest("li.item");
-    if (!item || event.target.closest(".menu")) return;
+    if (!item || event.target.closest(".menu, .drag-handle")) return;
     gesture = {
       item,
       id: event.pointerId,
@@ -476,7 +482,7 @@
 
   // A long press must not also open the browser's own context menu.
   document.addEventListener("contextmenu", (event) => {
-    if (event.target.closest && event.target.closest("li.item .check")) event.preventDefault();
+    if (event.target.closest && event.target.closest("li.item .check, li.item .task-main")) event.preventDefault();
   });
 
   // A failed delete puts the swiped row back.
@@ -489,6 +495,75 @@
       resetSwipe(item, true);
     }
   });
+
+  // ---- Manual order ------------------------------------------------------
+
+  // In a to-do list sorted by hand, a task is dragged by its handle. The row
+  // follows the finger (or mouse) and the others make room; on release the
+  // new place is posted as "after this task". The menu's "Flytta upp" and
+  // "Flytta ner" do the same without dragging.
+  let dragging = null;
+
+  function placeDragged(clientY) {
+    const { item, list, grab } = dragging;
+    item.style.transform = "";
+    const others = [...list.children].filter((li) => li !== item && li.matches("li.item"));
+    const before = others.find((li) => {
+      const r = li.getBoundingClientRect();
+      return clientY < r.top + r.height / 2;
+    });
+    if (before) {
+      if (item.nextElementSibling !== before) list.insertBefore(item, before);
+    } else if (list.lastElementChild !== item) {
+      list.appendChild(item);
+    }
+    const top = item.getBoundingClientRect().top;
+    item.style.transform = `translateY(${(clientY - grab - top).toFixed(1)}px)`;
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest && event.target.closest(".drag-handle");
+    if (!handle || !event.isPrimary) return;
+    const item = handle.closest("li.item");
+    const list = item && item.parentElement;
+    if (!item || !list || !item.dataset.reorder) return;
+    event.preventDefault();
+    dragging = {
+      item,
+      list,
+      id: event.pointerId,
+      grab: event.clientY - item.getBoundingClientRect().top,
+      before: item.previousElementSibling,
+    };
+    item.classList.add("dragging");
+    try { handle.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    haptic(10);
+  });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!dragging || event.pointerId !== dragging.id) return;
+    placeDragged(event.clientY);
+  });
+
+  function endDrag(event, cancelled) {
+    if (!dragging || event.pointerId !== dragging.id) return;
+    const { item, list, before } = dragging;
+    dragging = null;
+    item.style.transform = "";
+    item.classList.remove("dragging");
+    if (cancelled) {
+      list.insertBefore(item, before ? before.nextElementSibling : list.firstElementChild);
+      return;
+    }
+    const prev = item.previousElementSibling;
+    if (prev === before) return;
+    const after = prev && prev.dataset.taskId ? prev.dataset.taskId : "0";
+    if (window.htmx) {
+      window.htmx.ajax("POST", item.dataset.reorder, { target: "#tasks", swap: "outerHTML", values: { after } });
+    }
+  }
+  document.addEventListener("pointerup", (event) => endDrag(event, false));
+  document.addEventListener("pointercancel", (event) => endDrag(event, true));
 
   function pageReady() {
     connectEvents();

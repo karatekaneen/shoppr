@@ -241,8 +241,17 @@ func (s *Store) RemoveMember(ctx context.Context, userID, householdID, memberID 
 		case memberID != userID && !h.IsOwner():
 			return fmt.Errorf("%w: only the owner can remove members", ErrForbidden)
 		}
-		return requireAffected(tx.ExecContext(ctx,
-			`DELETE FROM household_members WHERE household_id = ? AND user_id = ?`, householdID, memberID))
+		if err := requireAffected(tx.ExecContext(ctx,
+			`DELETE FROM household_members WHERE household_id = ? AND user_id = ?`, householdID, memberID)); err != nil {
+			return err
+		}
+		// Tasks are only assigned to members. A foreign key against the
+		// membership cannot do this: SQLite would also clear household_id.
+		_, err = tx.ExecContext(ctx, `
+			UPDATE tasks SET assignee_id = NULL
+			WHERE assignee_id = ? AND todo_list_id IN (SELECT id FROM todo_lists WHERE household_id = ?)`,
+			memberID, householdID)
+		return err
 	})
 }
 

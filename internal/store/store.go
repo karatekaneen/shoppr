@@ -12,8 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +42,10 @@ var migrationFS embed.FS
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+	log *slog.Logger
+	// backups is how many copies of the database to keep from before
+	// migrations; 0 turns backups off.
+	backups int
 }
 
 // Option configures a Store.
@@ -48,7 +56,23 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Store) { s.now = now }
 }
 
+// WithLogger logs migrations and backups to log.
+func WithLogger(log *slog.Logger) Option {
+	return func(s *Store) { s.log = log }
+}
+
+// WithoutBackup turns off the copy of the database taken before migrations.
+func WithoutBackup() Option {
+	return func(s *Store) { s.backups = 0 }
+}
+
+// keepBackups is how many pre-migration copies are kept.
+const keepBackups = 3
+
 // Open opens (or creates) the SQLite database at path and applies migrations.
+// Before migrating a database that has data, it saves a copy next to it
+// named <path>.pre-v<version>.bak; the three most recent copies are kept.
+// A database migrated by a newer version of the app is refused.
 func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	q := url.Values{}
 	q.Add("_pragma", "foreign_keys(1)")
@@ -67,11 +91,11 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
 
-	s := &Store{db: db, now: time.Now}
+	s := &Store{db: db, now: time.Now, log: slog.New(slog.DiscardHandler), backups: keepBackups}
 	for _, opt := range opts {
 		opt(s)
 	}
-	if err := s.migrate(ctx); err != nil {
+	if err := s.migrate(ctx, path); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -82,7 +106,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 // migrate applies every embedded migration newer than PRAGMA user_version.
-func (s *Store) migrate(ctx context.Context) error {
+func (s *Store) migrate(ctx context.Context, path string) error {
 	names, err := fs.Glob(migrationFS, "migrations/*.sql")
 	if err != nil {
 		return err
@@ -93,7 +117,23 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
 	}
+	latest := len(names)
+	if version > latest {
+		// An older build started against a database a newer build migrated.
+		// It would run against a schema it does not know.
+		return fmt.Errorf("database schema version %d is newer than this build supports (%d): "+
+			"run a newer version, or restore %s from before the upgrade", version, latest, backupPath(path, latest))
+	}
+	if version == latest {
+		return nil
+	}
 
+	s.log.InfoContext(ctx, "migrating database", "from", version, "to", latest)
+	if version > 0 && s.backups > 0 {
+		if err := s.backup(ctx, path, version); err != nil {
+			return err
+		}
+	}
 	for i, name := range names {
 		target := i + 1
 		if target <= version {
@@ -106,6 +146,44 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err := s.applyMigration(ctx, string(script), target); err != nil {
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
+		s.log.InfoContext(ctx, "applied migration", "name", filepath.Base(name), "version", target)
+	}
+	return nil
+}
+
+// backupPath is where the copy of the database from before migrating away
+// from version is kept.
+func backupPath(path string, version int) string {
+	return fmt.Sprintf("%s.pre-v%d.bak", path, version)
+}
+
+// backup copies the database before it is migrated away from version, and
+// removes all but the most recent copies. VACUUM INTO writes a consistent
+// copy even while the database is in WAL mode.
+func (s *Store) backup(ctx context.Context, path string, version int) error {
+	dest := backupPath(path, version)
+	if err := os.Remove(dest); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove old backup: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", dest); err != nil {
+		return fmt.Errorf("back up database before migrating: %w", err)
+	}
+	s.log.InfoContext(ctx, "backed up database before migrating", "path", dest)
+
+	old, err := filepath.Glob(path + ".pre-v*.bak")
+	if err != nil {
+		return err
+	}
+	versionOf := func(p string) int {
+		v, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(p, path+".pre-v"), ".bak"))
+		return v
+	}
+	slices.SortFunc(old, func(a, b string) int { return versionOf(b) - versionOf(a) })
+	for _, p := range old[min(len(old), s.backups):] {
+		if err := os.Remove(p); err != nil {
+			return fmt.Errorf("remove old backup: %w", err)
+		}
+		s.log.InfoContext(ctx, "removed old backup", "path", p)
 	}
 	return nil
 }

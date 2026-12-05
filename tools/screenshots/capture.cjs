@@ -142,6 +142,21 @@ const ERIK = "demo-erik";
   await anna.waitForSelector("text=Medlemmar");
   await shot(anna, "12-household");
 
+  // To-do lists: sorted by date, a repeating task, and sorted by hand. Only
+  // looked at, so the demo tasks stay as they are.
+  await anna.goto(base + "/todos/1");
+  await anna.waitForSelector("text=Försenat");
+  await shot(anna, "15-todo");
+
+  await anna.click('.task:has-text("Städa badrummet") a.task-main');
+  await anna.waitForSelector("text=Upprepa");
+  await shot(anna, "16-task");
+
+  await erik.goto(base + "/todos/2");
+  await erik.click('button:has-text("Egen ordning")');
+  await erik.waitForSelector(".drag-handle");
+  await shot(erik, "17-todo-manual");
+
   const dark = await phone(ANNA, { colorScheme: "dark" });
   await dark.goto(base + "/lists/1");
   await dark.waitForSelector(".badge.live");

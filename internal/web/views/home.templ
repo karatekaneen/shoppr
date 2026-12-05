@@ -39,6 +39,7 @@ templ HomePage(page Page, v HomeView) {
 				</ul>
 			</section>
 		}
+		@MyTasks(v.MyTasks)
 		if len(v.Households) == 0 {
 			<div class="card card-pad empty-state">
 				<span class="list-icon">
@@ -124,6 +125,33 @@ templ householdSection(hl HouseholdLists) {
 				<form class="field-row" style="flex: 1" method="post" action={ householdURL(hl.Household.ID) + "/lists" }>
 					<input class="input" name="name" placeholder="Ny lista, t.ex. ICA" required maxlength="100" aria-label={ "Ny lista i " + hl.Household.Name }/>
 					<button class="btn" aria-label="Skapa lista">
+						@icon("plus", 16)
+					</button>
+				</form>
+			</li>
+		</ul>
+		<div class="group-label sub-label">Att göra</div>
+		<ul class="rows card">
+			for _, o := range hl.Todos {
+				<li>
+					<a class="row" href={ templ.URL(TodoURL(o.List.ID)) }>
+						<span class="list-icon">
+							@icon("todo", 16)
+						</span>
+						<span class="row-main">
+							<span class="row-title">{ o.List.Name }</span>
+							<span class={ "row-sub", templ.KV("overdue-text", o.Overdue > 0) }>{ todoSummary(o) }</span>
+						</span>
+						<span class="row-end">
+							@icon("chevron-right", 16)
+						</span>
+					</a>
+				</li>
+			}
+			<li class="row">
+				<form class="field-row" style="flex: 1" method="post" action={ householdURL(hl.Household.ID) + "/todos" }>
+					<input class="input" name="name" placeholder="Ny att göra-lista, t.ex. Hemmet" required maxlength="100" aria-label={ "Ny att göra-lista i " + hl.Household.Name }/>
+					<button class="btn" aria-label="Skapa att göra-lista">
 						@icon("plus", 16)
 					</button>
 				</form>
