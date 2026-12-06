@@ -238,7 +238,7 @@ templ taskRow(t store.Task, today recur.Date, manual bool, up, down int64, now t
 		</button>
 		<a class="task-main" href={ templ.URL(TodoURL(t.ListID, "tasks", t.ID)) }>
 			<span class="name">{ t.Title }</span>
-			@taskMeta(t, today, false)
+			@taskMeta(t, today, t.ListName != "")
 		</a>
 		if t.AssigneeName != "" {
 			<span class="task-assignee">
@@ -661,16 +661,16 @@ templ TaskPage(page Page, v TaskPageView) {
 }
 
 templ deleteTaskCard(v TaskPageView) {
-		<section class="stack">
-			<div class="card card-pad">
-				<form method="post" action={ TodoURL(v.List.ID, "tasks", v.Task.ID, "delete") } hx-confirm={ "Ta bort " + v.Task.Title + "?" }>
-					<button class="btn danger">
-						@icon("trash", 15)
-						Ta bort uppgiften
-					</button>
-				</form>
-			</div>
-		</section>
+	<section class="stack">
+		<div class="card card-pad">
+			<form method="post" action={ TodoURL(v.List.ID, "tasks", v.Task.ID, "delete") } hx-confirm={ "Ta bort " + v.Task.Title + "?" }>
+				<button class="btn danger">
+					@icon("trash", 15)
+					Ta bort uppgiften
+				</button>
+			</form>
+		</div>
+	</section>
 }
 
 templ TodoSettingsPage(page Page, list store.TodoList) {

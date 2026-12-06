@@ -17,7 +17,12 @@ const ANNA = "demo-anna";
 const ERIK = "demo-erik";
 
 (async () => {
-  const browser = await chromium.launch();
+  // The full browser, since the headless shell denies notifications, and a
+  // Swedish locale, which date and time fields follow.
+  const browser = await chromium.launch({
+    channel: "chromium",
+    env: { ...process.env, LANG: "sv_SE.UTF-8", LC_ALL: "sv_SE.UTF-8", LANGUAGE: "sv" },
+  });
   const problems = [];
 
   async function phone(token, options = {}) {
@@ -205,6 +210,23 @@ const ERIK = "demo-erik";
   await anna.goto(base + "/households");
   await anna.waitForSelector("text=Dina hushåll");
   await shot(anna, "22-households");
+
+  // Quick search across the household, matched on the server.
+  await anna.goto(base + "/households/1/search");
+  await anna.fill(".search-form input[name=q]", "pa");
+  await anna.waitForSelector("#search-results mark");
+  await shot(anna, "25-search");
+
+  await anna.goto(base + "/households/1/week");
+  await anna.waitForSelector("text=Veckan");
+  await shot(anna, "26-week");
+
+  // The device section settles once the service worker has answered.
+  // Notifications are allowed but not yet turned on for this browser.
+  await anna.context().grantPermissions(["notifications"], { origin: base });
+  await anna.goto(base + "/notifications");
+  await anna.waitForSelector(".push-device .push-state:not([style*='display: none']):not(:has-text('Kontrollerar'))");
+  await shot(anna, "27-notifications");
 
   const dark = await phone(ANNA, { colorScheme: "dark" });
   await dark.goto(base + "/lists/1");

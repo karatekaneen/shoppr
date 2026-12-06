@@ -275,6 +275,13 @@ func TestShoppingTaskFromAList(t *testing.T) {
 	resp = app.htmx(http.MethodPost, "/lists/1/todos/1", nil)
 	is.True(strings.Contains(resp.body, "finns redan i Hemmet"))
 
+	// Finishing the trip on the list completes the task.
+	app.post("/lists/1/start", nil)
+	app.post("/lists/1/stop", nil)
+	task, err := app.store.Task(t.Context(), 1, 1, 1)
+	is.NoErr(err)
+	is.True(task.Done())
+
 	// A to-do list in another household cannot be used, even by its member.
 	app.createHousehold("Stugan")
 	app.post("/households/2/todos", url.Values{"name": {"Stugan"}})
@@ -365,4 +372,36 @@ func TestNewTaskWithEverySetting(t *testing.T) {
 	is.Equal(resp.status, http.StatusSeeOther)
 	is.Equal(resp.header.Get("Location"), "/todos/1")
 	is.True(strings.Contains(app.get("/todos/1").body, "Byt däck"))
+}
+
+func TestWeek(t *testing.T) {
+	is := is.New(t)
+	app := newTodoApp(t)
+	in := func(days int) string { return time.Now().In(time.Local).AddDate(0, 0, days).Format("2006-01-02") }
+	for _, title := range []string{"Ta ut soporna", "Boka däckbyte", "Gammal", "Utan datum"} {
+		app.htmx(http.MethodPost, "/todos/1/tasks", url.Values{"title": {title}})
+	}
+	app.post("/todos/1/tasks/1", url.Values{"title": {"Ta ut soporna"}, "planned_date": {today()},
+		"repeat": {"day"}, "every": {"2"}, "from": {"schedule"}})
+	app.post("/todos/1/tasks/2", url.Values{"title": {"Boka däckbyte"}, "deadline_date": {in(3)}, "assignee": {"1"}})
+	app.post("/todos/1/tasks/3", url.Values{"title": {"Gammal"}, "planned_date": {in(-2)}})
+
+	is.True(strings.Contains(app.get("/").body, `href="/households/1/week"`))
+	page := app.get("/households/1/week").body
+	is.True(strings.Contains(page, "<h1>Veckan</h1>"))
+	is.True(strings.Contains(page, "Försenat"))
+	is.Equal(strings.Count(page, ">Ta ut soporna<"), 4)             // today, +2, +4 and +6
+	is.Equal(strings.Count(page, `class="item task projected"`), 3) // all but the open one
+	is.True(strings.Contains(page, ">Boka däckbyte<"))
+	is.True(strings.Contains(page, "1 uppgift utan datum"))
+
+	page = app.get("/households/1/week?mine=1").body
+	is.True(strings.Contains(page, ">Boka däckbyte<"))
+	is.True(!strings.Contains(page, ">Ta ut soporna<"))
+
+	// Completing from the week view refreshes the week.
+	resp := app.do(http.MethodPost, "/todos/1/tasks/2/done/0", nil, map[string]string{
+		"HX-Request": "true", "HX-Current-URL": app.server.URL + "/households/1/week"})
+	is.True(strings.HasPrefix(resp.body, `<div id="tasks" class="stack-lg week"`))
+	is.True(!strings.Contains(resp.body, `<span class="name">Boka däckbyte</span>`))
 }

@@ -171,7 +171,13 @@ templ householdSection(hl HouseholdLists) {
 				</form>
 			</li>
 		</ul>
-		<div class="group-label sub-label">Att göra-listor</div>
+		<div class="group-label sub-label">
+			<span>Att göra-listor</span>
+			<a class="link-quiet" href={ templ.URL(WeekURL(hl.Household.ID, false)) }>
+				@icon("calendar", 14)
+				Veckan
+			</a>
+		</div>
 		<ul class="rows card">
 			for _, o := range hl.Todos {
 				<li>

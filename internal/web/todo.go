@@ -71,6 +71,15 @@ func (s *Server) createTodoList(w http.ResponseWriter, r *http.Request, u store.
 	return nil
 }
 
+// currentPath is the path of the page an htmx request was sent from.
+func currentPath(r *http.Request) string {
+	current, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil {
+		return ""
+	}
+	return current.Path
+}
+
 // wantsMine reports whether the list is filtered to the user's own tasks:
 // from the query, or for htmx requests from the page they were sent from.
 func wantsMine(r *http.Request) bool {
@@ -199,6 +208,20 @@ func (s *Server) renderTasks(w http.ResponseWriter, r *http.Request, u store.Use
 	if !isHTMX(r) || isBoosted(r) {
 		redirect(w, r, todoURL(l.ID))
 		return nil
+	}
+	if strings.HasSuffix(currentPath(r), "/week") {
+		h, err := s.store.Household(r.Context(), u.ID, l.HouseholdID)
+		if err != nil {
+			return err
+		}
+		v, err := s.loadWeek(r, u, h)
+		if err != nil {
+			return err
+		}
+		if toast == nil {
+			toast = views.Toast(nil)
+		}
+		return s.render(w, r, http.StatusOK, views.Week(v), toast)
 	}
 	if r.Header.Get("HX-Target") == "my-tasks" {
 		v, err := s.myTasks(r, u, l.HouseholdID)

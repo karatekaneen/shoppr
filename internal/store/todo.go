@@ -578,6 +578,48 @@ func (s *Store) ShoppingTask(ctx context.Context, householdID, todoListID, shopp
 	return id, created, nil
 }
 
+// CompleteShoppingTasks completes the open "Handla på" tasks of a shopping
+// list, e.g. when a trip on it is finished. It returns the to-do lists that
+// changed.
+func (s *Store) CompleteShoppingTasks(ctx context.Context, householdID, shoppingListID, userID int64, today recur.Date) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT t.id, t.todo_list_id, t.occurrence
+		FROM tasks t JOIN todo_lists l ON l.id = t.todo_list_id
+		WHERE t.shopping_list_id = ? AND l.household_id = ? AND t.done_at IS NULL`,
+		shoppingListID, householdID)
+	if err != nil {
+		return nil, fmt.Errorf("query shopping tasks: %w", err)
+	}
+	type open struct {
+		id, list int64
+		n        int
+	}
+	var tasks []open
+	for rows.Next() {
+		var o open
+		if err := rows.Scan(&o.id, &o.list, &o.n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		tasks = append(tasks, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var changed []int64
+	for _, t := range tasks {
+		ok, err := s.CompleteTask(ctx, householdID, t.list, t.id, t.n, userID, today)
+		if err != nil {
+			return changed, err
+		}
+		if ok && !slices.Contains(changed, t.list) {
+			changed = append(changed, t.list)
+		}
+	}
+	return changed, nil
+}
+
 // UpdateTask changes a task. Changing the repeat rule, or the dates of a
 // repeating task without OnlyThisOccurrence, starts the schedule again from
 // the new dates. With OnlyThisOccurrence and an unchanged rule only the open

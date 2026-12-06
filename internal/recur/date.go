@@ -162,10 +162,16 @@ func (w When) Passed(now time.Time, loc *time.Location) bool {
 	if !w.HasTime() {
 		return Today(now, loc).After(w.Date)
 	}
+	return !now.Before(w.Time(loc))
+}
+
+// Time is the moment on the wall clock in loc: midnight for a date
+// without a time.
+func (w When) Time(loc *time.Location) time.Time {
+	minute := max(w.Minute, 0)
 	// Built from hour and minute, not midnight plus a duration, so that the
 	// day clocks change still means the time on the wall.
-	at := time.Date(w.Date.Year(), w.Date.Month(), w.Date.Day(), w.Minute/60, w.Minute%60, 0, 0, loc)
-	return !now.Before(at)
+	return time.Date(w.Date.Year(), w.Date.Month(), w.Date.Day(), minute/60, minute%60, 0, 0, loc)
 }
 
 // Compare orders moments by date and then time; a date without a time comes

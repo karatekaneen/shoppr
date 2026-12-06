@@ -240,6 +240,9 @@ func joinAnd(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " och " + words[len(words)-1]
 }
 
+// TaskCount is taskWord for code outside the package, such as notifications.
+func TaskCount(n int) string { return taskWord(n) }
+
 func taskWord(n int) string {
 	if n == 1 {
 		return "1 uppgift"

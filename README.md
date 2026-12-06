@@ -94,6 +94,16 @@ are in English.
     <td width="33%"><img src="docs/screenshots/23-task-quick-choices.png" alt="A task's menu with quick dates and assignees"></td>
     <td width="33%"><img src="docs/screenshots/24-new-task.png" alt="The full form for a new task, opened by holding the add button"></td>
   </tr>
+  <tr>
+    <th>Quick search</th>
+    <th>The week</th>
+    <th>Notifications</th>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/25-search.png" alt="Search results for pa across lists, items, staples and tasks, with the matched letters marked"></td>
+    <td width="33%"><img src="docs/screenshots/26-week.png" alt="The household's tasks on the coming seven days, overdue first"></td>
+    <td width="33%"><img src="docs/screenshots/27-notifications.png" alt="The notifications page: this device, the daily summary time and deadline reminders"></td>
+  </tr>
 </table>
 
 The screenshots are generated from demo data with `tools/screenshots/run.sh`
@@ -143,7 +153,8 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
 - **Made for the phone.** Swipe an item right to check it off (or back), left
   to delete it (with undo), and press and hold to open its menu. Taps answer
   at once, before the server does, with a light vibration where the phone
-  supports it. On a computer, `/` jumps to the add field.
+  supports it. On a computer, `/` jumps to the add field, or opens the search
+  on pages without one, and `Ctrl K` (`⌘ K`) opens the search.
 - **Calm motion.** Items glide to their new place when the list changes,
   pages fade softly into each other, menus and toasts ease in and charts draw
   themselves. Everything is short, and turned off when the system asks for
@@ -177,7 +188,26 @@ and are kept up to date with the design (see [AGENTS.md](AGENTS.md)).
   opens the full form for a new task with the title written so far.
 - **Handla på.** From a shopping list that is being written, *Uppgift* adds
   "Handla på ICA" to a to-do list of the household. The task links back to
-  the list, and while it is open, asking again does not add another.
+  the list, and while it is open, asking again does not add another. When a
+  trip on that list is finished, its open "Handla på" tasks are completed.
+- **Quick search** across the household from the magnifier in the top bar:
+  shopping lists, to-do lists, open tasks, items on the lists and staples.
+  Matching is fuzzy (`hmj` finds *Havremjölk*) and happens on the server,
+  which sends back only the 20 best results as HTML, so the browser never
+  downloads the household's data. Matched letters are marked.
+- **The week.** *Veckan* on the start page shows the household's open tasks
+  on each of the coming seven days, overdue tasks first. A task goes on its
+  planned date, or on its deadline when it has none. Later occurrences of
+  repeating tasks on a fixed schedule are shown dashed, so the week is
+  complete; they cannot be completed ahead of time. *Mina* shows only the
+  user's own tasks.
+- **Reminders** with Web Push, set up under *Notiser* in the account menu.
+  Each browser is turned on separately. A daily summary at a chosen time
+  lists today's and overdue tasks, and a reminder goes out an hour before
+  each deadline that has a time. Both cover tasks assigned to the user and
+  tasks assigned to nobody, in all of the user's households, and each is sent
+  once. On iPhone and iPad, notifications only work once Shoppr has been
+  added to the home screen.
 - **Repeating tasks** every N days, weeks or months, on chosen weekdays, or on
   a day of the month (or its last day), counted either from the schedule or
   from when the task was done. A repeating task has one open occurrence;
@@ -193,6 +223,9 @@ cmd/shoppr            entry point: configuration from the environment, logging, 
 internal/store        SQLite data access, migrations, per-item statistics
 internal/insights     trip statistics for the statistics page (pure functions)
 internal/money        parsing and formatting of kronor; amounts are stored in öre
+internal/recur        calendar dates, repeat rules and sorting tasks by date (pure functions)
+internal/fuzzy        fuzzy matching for the server-side search, a port of static/fuzzy.js
+internal/push         Web Push: VAPID signing and aes128gcm payload encryption
 internal/web          HTTP handlers, authentication, middleware, static files
 internal/web/views    templ components (*.templ) and their generated Go code
 internal/web/static   CSS, JavaScript, fonts and icons, embedded into the binary
@@ -268,11 +301,14 @@ erDiagram
     users ||--o{ todo_list_prefs : chooses
     todo_lists ||--o{ todo_list_prefs : "sorted by"
     lists ||--o{ tasks : "Handla på"
+    users ||--o{ push_subscriptions : "notified on"
+    users ||--o{ push_sent : "reminded of"
 ```
 
 - **users:** everyone who has signed in. `current_household_id` is the
   household the start page shows; when it is gone, the first active one is
-  shown instead.
+  shown instead. `summary_minute` is when the daily summary is sent (NULL
+  turns it off) and `deadline_reminders` turns deadline reminders on.
 - **households:** the tenants. `archived_at` marks a soft delete.
 - **household_members:** who belongs to which household, with the role
   `owner` or `member`.
@@ -296,6 +332,13 @@ erDiagram
   (`UNIQUE (task_id, occurrence)`), with the dates before completing so that
   it can be undone.
 - **todo_list_prefs:** each user's sort order (`date` or `manual`) per list.
+- **push_subscriptions:** the browsers that receive a user's notifications:
+  the push service endpoint and the browser's keys.
+- **push_sent:** reminders already sent, keyed like `summary:2026-12-06` or
+  `deadline:<task>:<occurrence>:<date>`, so that each goes out once. Rows
+  older than 30 days are deleted.
+- **server_keys:** keys the server makes for itself on first start: the
+  VAPID key pair that identifies it to push services.
 
 Times are stored as Unix seconds and shown in `SHOPPR_TIMEZONE`. Planned
 dates and deadlines of tasks are the exception: they are calendar dates
@@ -390,6 +433,8 @@ protects what:
 | Oversized requests | Bodies are capped at 64 KB; names and amounts are length and range checked |
 | Open redirects | All redirects go to paths the server builds itself |
 | Development login left on | Refused unless the base URL is localhost |
+| Server-side request forgery through push | Push endpoints must be `https` URLs on a known push service (Google, Mozilla, Apple, Microsoft); redirects are not followed; endpoints that answer 404 or 410 are deleted |
+| Reading notifications in transit | Payloads are encrypted for the browser (RFC 8291) and carry only a title, a short text and a path in the app |
 
 Alpine.js evaluates its attribute expressions with `new Function`, so the
 policy allows `'unsafe-eval'` for scripts. User data never ends up in Alpine
@@ -454,6 +499,22 @@ bars with `style` attributes.
   click that ends a gesture is swallowed so the item is not also toggled.
 - **Styling** is plain CSS with design tokens and a dark mode, Inter as the
   font (bundled, SIL Open Font License) and inline SVG icons.
+- **Search** (`/households/{id}/search`) is an htmx form: typing swaps
+  `#search-results` after 150 ms and keeps the query in the URL. The server
+  loads the household's names in one `UNION ALL` query
+  (`store.SearchEntries`), ranks them with `internal/fuzzy` and renders the
+  best 20 with the matched letters in `<mark>`.
+- **The week** (`/households/{id}/week`) reuses the task rows. Completing a
+  task there sends `HX-Current-URL`, and the server answers with the week
+  instead of a to-do list; the week refreshes every 30 seconds.
+- **Push notifications:** the `pushToggle` Alpine component on `/notifications`
+  subscribes with the server's VAPID key (`data-key`) and posts the
+  subscription to `/notifications/subscribe`. The service worker shows each
+  push and opens its path in the app when clicked. A goroutine
+  (`Server.RunReminders`) checks every minute which summaries and deadline
+  reminders are due and sends them with `internal/push`, which uses only the
+  standard library (`crypto/ecdh`, `crypto/ecdsa`, `crypto/hkdf`, AES-GCM)
+  and is tested against the example in RFC 8291.
 - **PWA:** `/manifest.webmanifest` and `/sw.js`, which pre-caches the static
   assets under a version derived from their contents and keeps list pages for
   offline use. Static URLs carry the
@@ -483,7 +544,8 @@ node --test "internal/web/jstest/*.test.mjs"   # fuzzy matcher, no npm packages 
 - `internal/store` tests run against real SQLite databases in temporary
   directories, with a controllable clock.
 - `internal/web` tests run the whole HTTP stack with `httptest`, sign in
-  several users at once and include a fake Google for the OAuth flow.
+  several users at once and include a fake Google for the OAuth flow and a
+  fake push service, which decrypts what it receives.
 - Assertions use [`github.com/matryer/is`](https://github.com/matryer/is).
 
 ### Screenshots
@@ -495,7 +557,9 @@ tools/screenshots/run.sh
 Builds the app, fills a temporary database with demo data
 (`tools/screenshots/seed`), starts the server and captures the screens with
 Playwright (`tools/screenshots/capture.cjs`) into `docs/screenshots`. It needs
-Node with Playwright and Chromium installed.
+Node with Playwright and the full Chromium (not only the headless shell, which
+refuses notifications), and runs it with a Swedish locale so that date and
+time fields look as they do for the users.
 
 ### Templates
 
@@ -522,7 +586,8 @@ All configuration is read from environment variables.
 | `SHOPPR_GOOGLE_CLIENT_SECRET` | | OAuth client secret. |
 | `SHOPPR_ALLOWED_EMAILS` | | Comma-separated Google accounts allowed to sign in. Required with Google. |
 | `SHOPPR_DEV_USER` | | Enables a sign-in button for this email. Only allowed with a localhost base URL. |
-| `SHOPPR_TIMEZONE` | `Europe/Stockholm` | Time zone used when showing times, and for the dates of tasks. |
+| `SHOPPR_TIMEZONE` | `Europe/Stockholm` | Time zone used when showing times, for the dates of tasks and for when reminders go out. |
+| `SHOPPR_PUSH_CONTACT` | the base URL | Contact that push services see in the VAPID token, a `mailto:` or `https:` URL. Apple requires one of these, so set it when the base URL is not `https`. |
 | `SHOPPR_BACKUP_BEFORE_MIGRATE` | `true` | Copy the database to `<db>.pre-v<N>.bak` before applying migrations. The newest 3 copies are kept. |
 | `SHOPPR_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. List refreshes and event streams log at `debug`. |
 | `SHOPPR_LOG_FORMAT` | `text` | `text` or `json`. |

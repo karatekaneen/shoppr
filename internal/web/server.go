@@ -13,9 +13,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"text/template"
 	"time"
 
+	"github.com/karatekaneen/shoppr/internal/push"
 	"github.com/karatekaneen/shoppr/internal/store"
 	"github.com/karatekaneen/shoppr/internal/web/views"
 )
@@ -33,6 +35,13 @@ type Config struct {
 	DevUserEmail string
 	// Location is the time zone used when showing times. Defaults to time.Local.
 	Location *time.Location
+	// PushContact is the contact address push services see, a mailto: or
+	// https: URL. Defaults to BaseURL.
+	PushContact string
+	// PushHTTP and PushAllowHost replace the client that delivers push
+	// messages and the check of push service hosts. Only tests set them.
+	PushHTTP      *http.Client
+	PushAllowHost func(host string) bool
 }
 
 // Server holds the dependencies of the HTTP handlers.
@@ -44,6 +53,9 @@ type Server struct {
 	events       *hub
 	google       *googleAuth
 	sw           []byte
+	// push is made from the stored VAPID key on first use; see pushClient.
+	pushMu sync.Mutex
+	push   *push.Client
 }
 
 // New creates a Server.
@@ -102,6 +114,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /households", s.authed(s.householdsPage))
 	mux.Handle("POST /households", s.authed(s.createHousehold))
 	mux.Handle("POST /households/{household}/select", s.authed(s.selectHousehold))
+	mux.Handle("GET /households/{household}/search", s.authed(s.search))
+	mux.Handle("GET /households/{household}/week", s.authed(s.weekPage))
 	mux.Handle("GET /households/{household}", s.authed(s.householdPage))
 	mux.Handle("POST /households/{household}/rename", s.authed(s.renameHousehold))
 	mux.Handle("POST /households/{household}/archive", s.authed(s.archiveHousehold))
@@ -110,6 +124,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /households/{household}/invitations", s.authed(s.invite))
 	mux.Handle("POST /households/{household}/invitations/{invitation}/revoke", s.authed(s.revokeInvitation))
 	mux.Handle("POST /households/{household}/members/{user}/remove", s.authed(s.removeMember))
+	mux.Handle("GET /notifications", s.authed(s.notificationsPage))
+	mux.Handle("POST /notifications/subscribe", s.authed(s.subscribePush))
+	mux.Handle("POST /notifications/unsubscribe", s.authed(s.unsubscribePush))
+	mux.Handle("POST /notifications/settings", s.authed(s.saveReminders))
+	mux.Handle("POST /notifications/test", s.authed(s.testPush))
 	mux.Handle("POST /invitations/{invitation}/accept", s.authed(s.acceptInvitation))
 	mux.Handle("POST /invitations/{invitation}/decline", s.authed(s.declineInvitation))
 	mux.Handle("GET /lists/{list}", s.authed(s.listView))
@@ -359,6 +378,41 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/static/")) {
     event.respondWith(caches.match(event.request).then((cached) => cached || fetch(event.request)));
   }
+});
+
+// Reminders arrive as Web Push messages with a title, a body, the page to
+// open and a tag that replaces an earlier notification of the same kind.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(self.registration.showNotification(data.title || "Shoppr", {
+    body: data.body || "",
+    tag: data.tag || undefined,
+    icon: "/static/icon-192.png",
+    badge: "/static/icon-192.png",
+    data: { url: data.url || "/" },
+  }));
+});
+
+// A click opens the page of the notification, in an open window if there is one.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = event.notification.data && event.notification.data.url;
+  const target = new URL(typeof path === "string" && path.startsWith("/") && !path.startsWith("//") ? path : "/", self.location.origin);
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      for (const client of windows) {
+        if (new URL(client.url).origin === target.origin && "navigate" in client) {
+          return client.focus().then(() => client.navigate(target.href));
+        }
+      }
+      return self.clients.openWindow(target.href);
+    }),
+  );
 });
 `))
 

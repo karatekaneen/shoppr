@@ -46,7 +46,14 @@ templ layout(page Page) {
 					Shoppr
 				</a>
 				if page.User.ID != 0 {
-					@accountMenu(page)
+					<div class="appbar-end">
+						if page.Current.ID != 0 {
+							<a class="btn ghost icon search-link" href={ templ.URL(SearchURL(page.Current.ID)) } title="Sök (Ctrl K)" aria-label={ "Sök i " + page.Current.Name }>
+								@icon("search", 18)
+							</a>
+						}
+						@accountMenu(page)
+					</div>
 				}
 			</header>
 			<main>
@@ -194,6 +201,10 @@ templ accountMenu(page Page) {
 			<a role="menuitem" href="/households">
 				@icon("plus", 15)
 				Nytt hushåll
+			</a>
+			<a role="menuitem" href="/notifications">
+				@icon("bell", 15)
+				Notiser
 			</a>
 			<div class="menu-divider"></div>
 			<form method="post" action="/logout">

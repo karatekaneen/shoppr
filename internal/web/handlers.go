@@ -343,6 +343,14 @@ func (s *Server) stopTrip(w http.ResponseWriter, r *http.Request, u store.User) 
 		return err
 	}
 	s.events.publish(listTopic(l.ID))
+	// Shopping is done, so "Handla på" this list is too.
+	todos, err := s.store.CompleteShoppingTasks(r.Context(), l.HouseholdID, l.ID, u.ID, s.today())
+	if err != nil {
+		return err
+	}
+	for _, id := range todos {
+		s.events.publish(todoTopic(id))
+	}
 	redirect(w, r, listURL(l.ID))
 	return nil
 }

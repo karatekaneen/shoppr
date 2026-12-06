@@ -1,0 +1,121 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/karatekaneen/shoppr/internal/recur"
+	"github.com/karatekaneen/shoppr/internal/store"
+)
+
+// WeekPage shows what a household has to do in the coming week, across all
+// its to-do lists.
+templ WeekPage(page Page, v WeekView) {
+	@layout(page) {
+		<div class="page-head">
+			<a class="crumb" href="/">
+				@icon("chevron-left", 14)
+				{ v.Household.Name }
+			</a>
+			<div class="title-row">
+				<h1>Veckan</h1>
+			</div>
+		</div>
+		<div class="todo-controls">
+			<nav class="segmented" aria-label="Visa">
+				<a href={ templ.URL(WeekURL(v.Household.ID, false)) } aria-current={ ariaCurrent(!v.Mine) }>Alla</a>
+				<a href={ templ.URL(WeekURL(v.Household.ID, true)) } aria-current={ ariaCurrent(v.Mine) }>Mina</a>
+			</nav>
+		</div>
+		@Week(v)
+		<div id="undo"></div>
+	}
+}
+
+// Week is the refreshed part of the week view. It takes the place of a
+// list's tasks, so that completing, planning and assigning work as there.
+templ Week(v WeekView) {
+	<div
+		id="tasks"
+		class="stack-lg week"
+		hx-get={ WeekURL(v.Household.ID, v.Mine) }
+		hx-trigger="refresh, every 30s"
+		hx-swap="outerHTML"
+		hx-sync="this:queue last"
+	>
+		{{ today := recur.Today(v.Now, location(ctx)) }}
+		if len(v.Overdue) > 0 {
+			<section class="stack">
+				<div class="group-label overdue-label">
+					<span>Försenat</span>
+					<span class="faint num">{ strconv.Itoa(len(v.Overdue)) }</span>
+				</div>
+				<ul class="rows card">
+					for _, t := range v.Overdue {
+						@taskRow(t, today, false, -1, -1, v.Now, v.Members)
+					}
+				</ul>
+			</section>
+		}
+		for _, d := range v.Days {
+			<section class={ "stack", "week-day", templ.KV("week-today", d.Date == today) }>
+				<div class="group-label">
+					<span>
+						{ weekDayLabel(today, d.Date) }
+						<span class="faint">{ weekDayDate(d.Date) }</span>
+					</span>
+					if len(d.Tasks) > 0 {
+						<span class="faint num">{ strconv.Itoa(len(d.Tasks)) }</span>
+					}
+				</div>
+				if len(d.Tasks) == 0 {
+					<p class="week-empty">Inget planerat</p>
+				} else {
+					<ul class="rows card">
+						for _, wt := range d.Tasks {
+							if wt.Projected {
+								@projectedRow(wt.Task, today)
+							} else {
+								@taskRow(wt.Task, today, false, -1, -1, v.Now, v.Members)
+							}
+						}
+					</ul>
+				}
+			</section>
+		}
+		if v.Undated > 0 {
+			<p class="muted week-undated">
+				if v.Undated == 1 {
+					1 uppgift utan datum finns i listorna.
+				} else {
+					{ strconv.Itoa(v.Undated) } uppgifter utan datum finns i listorna.
+				}
+			</p>
+		}
+	</div>
+}
+
+// projectedRow is a later occurrence of a repeating task. It cannot be
+// completed before the occurrences in front of it, so it only links to the
+// task.
+templ projectedRow(t store.Task, today recur.Date) {
+	<li class="item task projected">
+		<span class="check" aria-hidden="true">
+			<span class="status-icon"></span>
+		</span>
+		<a class="task-main" href={ templ.URL(TodoURL(t.ListID, "tasks", t.ID)) }>
+			<span class="name">{ t.Title }</span>
+			<span class="task-meta">
+				<span>{ t.ListName }</span>
+				<span title={ ruleLabel(t.Rule) }>
+					@icon("repeat", 12)
+					{ ruleLabel(t.Rule) }
+				</span>
+			</span>
+		</a>
+		if t.AssigneeName != "" {
+			<span class="task-assignee">
+				@avatar(t.AssigneeID, t.AssigneeName)
+			</span>
+		}
+	</li>
+}

@@ -1,0 +1,90 @@
+package views
+
+// NotificationsPage turns push notifications on for this browser and sets
+// which reminders the user gets. static/app.js drives the device section.
+templ NotificationsPage(page Page, v NotificationsView) {
+	@layout(page) {
+		<div class="page-head">
+			<a class="crumb" href="/">
+				@icon("chevron-left", 14)
+				Start
+			</a>
+			<div class="title-row">
+				<h1>Notiser</h1>
+			</div>
+		</div>
+		<section class="stack">
+			<div class="group-label">Den här enheten</div>
+			<div class="card card-pad push-device" x-data="pushToggle" data-key={ v.PublicKey }>
+				<p class="push-state" x-show="state === 'loading'">Kontrollerar …</p>
+				<div class="push-state" x-show="state === 'unsupported'" x-cloak>
+					<p>Den här webbläsaren kan inte ta emot notiser.</p>
+					<p class="muted">På iPhone och iPad fungerar notiser när Shoppr är tillagd på hemskärmen: tryck på Dela och välj Lägg till på hemskärmen. Öppna sedan appen därifrån.</p>
+				</div>
+				<p class="push-state" x-show="state === 'denied'" x-cloak>
+					Notiser är blockerade. Tillåt dem för Shoppr i webbläsarens eller telefonens inställningar.
+				</p>
+				<div class="push-state field-row" x-show="state === 'off'" x-cloak>
+					<span class="row-main">Notiser är av på den här enheten.</span>
+					<button class="btn primary" type="button" @click="subscribe()" :disabled="busy">
+						@icon("bell", 15)
+						Slå på
+					</button>
+				</div>
+				<div class="push-state field-row" x-show="state === 'on'" x-cloak>
+					<span class="row-main">
+						@icon("check", 15)
+						Notiser är på för den här enheten.
+					</span>
+					<button class="btn" type="button" @click="unsubscribe()" :disabled="busy">Stäng av</button>
+				</div>
+				<p class="error-text" x-show="failed" x-cloak>Det gick inte. Försök igen.</p>
+			</div>
+		</section>
+		<section class="stack">
+			<div class="group-label">Påminnelser</div>
+			<form class="card card-pad stack" method="post" action="/notifications/settings">
+				<label class="check-row">
+					<input type="checkbox" name="summary" checked?={ v.Settings.SummaryMinute != -1 }/>
+					<span class="row-main">
+						<span class="row-title">Dagens uppgifter</span>
+						<span class="row-sub">Det som ska göras idag och det som är försenat</span>
+					</span>
+				</label>
+				<label class="check-row-field">
+					<span>Skickas klockan</span>
+					<input class="input time-input" type="time" name="summary_time" value={ v.summaryTime() }/>
+				</label>
+				<label class="check-row">
+					<input type="checkbox" name="deadlines" checked?={ v.Settings.Deadlines }/>
+					<span class="row-main">
+						<span class="row-title">Deadlines</span>
+						<span class="row-sub">En timme innan, när deadlinen har ett klockslag</span>
+					</span>
+				</label>
+				<p class="muted">Gäller uppgifter som är dina och uppgifter som ingen har tagit, i alla dina hushåll.</p>
+				<div>
+					<button class="btn">Spara</button>
+				</div>
+			</form>
+		</section>
+		<section class="stack">
+			<div class="group-label">Testa</div>
+			<div class="card card-pad stack">
+				<p class="muted">{ deviceWord(v.Devices) }</p>
+				switch v.Test {
+					case "sent":
+						<p role="status">Testnotisen är skickad.</p>
+					case "none":
+						<p role="status" class="error-text">Ingen enhet kunde ta emot notisen. Slå på notiser ovan först.</p>
+				}
+				<form method="post" action="/notifications/test">
+					<button class="btn">
+						@icon("bell", 15)
+						Skicka en testnotis
+					</button>
+				</form>
+			</div>
+		</section>
+	}
+}

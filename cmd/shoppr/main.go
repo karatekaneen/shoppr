@@ -35,6 +35,7 @@ type config struct {
 	allowed      []string
 	devUser      string
 	timezone     string
+	pushContact  string
 	backup       bool
 	logLevel     slog.Level
 	logJSON      bool
@@ -49,6 +50,7 @@ func loadConfig() (config, error) {
 		googleSecret: os.Getenv("SHOPPR_GOOGLE_CLIENT_SECRET"),
 		devUser:      os.Getenv("SHOPPR_DEV_USER"),
 		timezone:     env("SHOPPR_TIMEZONE", "Europe/Stockholm"),
+		pushContact:  os.Getenv("SHOPPR_PUSH_CONTACT"),
 		logJSON:      os.Getenv("SHOPPR_LOG_FORMAT") == "json",
 	}
 	switch v := env("SHOPPR_BACKUP_BEFORE_MIGRATE", "true"); v {
@@ -117,6 +119,7 @@ func run() error {
 		AllowedEmails: cfg.allowed,
 		DevUserEmail:  cfg.devUser,
 		Location:      loc,
+		PushContact:   cfg.pushContact,
 	}
 	if cfg.googleID != "" {
 		webCfg.Google = &web.GoogleConfig{ClientID: cfg.googleID, ClientSecret: cfg.googleSecret}
@@ -130,6 +133,7 @@ func run() error {
 	}
 
 	go cleanupSessions(ctx, st, log)
+	go srv.RunReminders(ctx)
 
 	httpServer := &http.Server{
 		Addr:              cfg.addr,

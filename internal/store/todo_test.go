@@ -506,3 +506,54 @@ func TestCurrentHousehold(t *testing.T) {
 	_, err = s.CurrentHousehold(ctx(t), stranger.ID)
 	is.Equal(err, store.ErrNotFound)
 }
+
+func TestFinishingATripCompletesShoppingTasks(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	todo := newTodoList(t, s)
+	ica, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+	id, _, err := s.ShoppingTask(ctx(t), hh, todo.ID, ica.ID, 1)
+	is.NoErr(err)
+	other, err := s.CreateTask(ctx(t), hh, todo.ID, 1, store.TaskInput{Title: "Städa"})
+	is.NoErr(err)
+
+	changed, err := s.CompleteShoppingTasks(ctx(t), hh, ica.ID, 1, day(t, "2026-12-06"))
+	is.NoErr(err)
+	is.Equal(changed, []int64{todo.ID})
+	is.True(getTask(t, s, todo.ID, id).Done())
+	is.True(!getTask(t, s, todo.ID, other).Done())
+
+	// Nothing left to do the second time, nor in another household.
+	changed, err = s.CompleteShoppingTasks(ctx(t), hh, ica.ID, 1, day(t, "2026-12-06"))
+	is.NoErr(err)
+	is.Equal(len(changed), 0)
+	changed, err = s.CompleteShoppingTasks(ctx(t), hh+1, ica.ID, 1, day(t, "2026-12-06"))
+	is.NoErr(err)
+	is.Equal(len(changed), 0)
+}
+
+func TestSearchEntriesStayInTheirHousehold(t *testing.T) {
+	is := is.New(t)
+	s, _ := newStore(t)
+	ica, err := s.CreateList(ctx(t), hh, "ICA")
+	is.NoErr(err)
+	is.NoErr(s.AddStaple(ctx(t), hh, ica.ID, "Kaffe"))
+	_, err = s.AddItem(ctx(t), hh, ica.ID, "Mjölk", "", 1)
+	is.NoErr(err)
+	todo := newTodoList(t, s)
+	_, err = s.CreateTask(ctx(t), hh, todo.ID, 1, store.TaskInput{Title: "Städa"})
+	is.NoErr(err)
+	other, err := s.CreateHousehold(ctx(t), 1, "Stugan")
+	is.NoErr(err)
+	_, err = s.CreateList(ctx(t), other.ID, "Coop")
+	is.NoErr(err)
+
+	entries, err := s.SearchEntries(ctx(t), hh)
+	is.NoErr(err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, string(e.Kind)+":"+e.Name)
+	}
+	is.Equal(names, []string{"list:ICA", "todo:Hemmet", "task:Städa", "item:Mjölk", "staple:Kaffe"})
+}

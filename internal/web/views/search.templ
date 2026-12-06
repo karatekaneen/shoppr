@@ -1,0 +1,71 @@
+package views
+
+// SearchPage searches everything in a household. The matching is done on
+// the server: as the user types, htmx fetches only the best results.
+templ SearchPage(page Page, v SearchView) {
+	@layout(page) {
+		<form class="search-form" method="get" action={ SearchURL(v.Household.ID) } role="search">
+			<div class="picker">
+				@icon("search", 16)
+				<input
+					class="input"
+					type="search"
+					name="q"
+					value={ v.Query }
+					placeholder={ "Sök i " + v.Household.Name + "…" }
+					autocomplete="off"
+					autofocus
+					enterkeyhint="search"
+					aria-label="Sök"
+					hx-get={ SearchURL(v.Household.ID) }
+					hx-trigger="input changed delay:150ms, search"
+					hx-target="#search-results"
+					hx-swap="outerHTML"
+					hx-sync="this:replace"
+					hx-replace-url="true"
+				/>
+			</div>
+		</form>
+		@SearchResults(v)
+	}
+}
+
+// SearchResults is the list of matches, swapped in while typing.
+templ SearchResults(v SearchView) {
+	<section id="search-results" class="stack">
+		if v.Query == "" {
+			<p class="muted search-hint">Sök bland listor, uppgifter, varor och standardvaror. Bokstäverna behöver bara komma i rätt ordning: <strong>hmj</strong> hittar Havremjölk.</p>
+		} else if len(v.Results) == 0 {
+			<ul class="rows card">
+				<li class="empty-row">Inget hittades för ”{ v.Query }”.</li>
+			</ul>
+		} else {
+			<ul class="rows card">
+				for _, r := range v.Results {
+					<li>
+						<a class="row" href={ templ.URL(searchHref(r.Entry)) }>
+							<span class="list-icon">
+								@icon(searchIcon(r.Entry), 16)
+							</span>
+							<span class="row-main">
+								<span class="row-title">
+									for _, seg := range r.Segments {
+										if seg.Hit {
+											<mark>{ seg.Text }</mark>
+										} else {
+											{ seg.Text }
+										}
+									}
+								</span>
+								<span class="row-sub">{ searchSub(r.Entry) }</span>
+							</span>
+							<span class="row-end">
+								@icon("chevron-right", 16)
+							</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}

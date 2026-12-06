@@ -30,6 +30,100 @@
 
   // itemPicker is the name field of the add item form. It fuzzy searches the
   // names of previously added items, which the form carries as JSON.
+  // pushToggle turns Web Push on and off for this browser on the
+  // notifications page. The server's VAPID key comes in data-key.
+  function base64URL(bytes) {
+    return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function fromBase64URL(s) {
+    const raw = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+
+  async function postForm(url, fields) {
+    const response = await fetch(url, { method: "POST", body: new URLSearchParams(fields), credentials: "same-origin" });
+    if (!response.ok) throw new Error(url + ": " + response.status);
+  }
+
+  document.addEventListener("alpine:init", () => {
+    window.Alpine.data("pushToggle", () => ({
+      state: "loading",
+      busy: false,
+      failed: false,
+
+      async init() {
+        // $el is the element an event came from in the methods below.
+        this.key = this.$el.dataset.key;
+        if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+          this.state = "unsupported";
+          return;
+        }
+        if (Notification.permission === "denied") {
+          this.state = "denied";
+          return;
+        }
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (subscription) {
+          // Tell the server again in case it forgot the subscription.
+          await this.save(subscription).catch(() => {});
+        }
+        this.state = subscription ? "on" : "off";
+      },
+
+      save(subscription) {
+        return postForm("/notifications/subscribe", {
+          endpoint: subscription.endpoint,
+          p256dh: base64URL(subscription.getKey("p256dh")),
+          auth: base64URL(subscription.getKey("auth")),
+        });
+      },
+
+      async subscribe() {
+        this.busy = true;
+        this.failed = false;
+        try {
+          if (await Notification.requestPermission() !== "granted") {
+            this.state = Notification.permission === "denied" ? "denied" : "off";
+            return;
+          }
+          const registration = await navigator.serviceWorker.ready;
+          const subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: fromBase64URL(this.key),
+          });
+          await this.save(subscription);
+          this.state = "on";
+        } catch (err) {
+          console.warn("push subscribe", err);
+          this.failed = true;
+        } finally {
+          this.busy = false;
+        }
+      },
+
+      async unsubscribe() {
+        this.busy = true;
+        this.failed = false;
+        try {
+          const registration = await navigator.serviceWorker.ready;
+          const subscription = await registration.pushManager.getSubscription();
+          if (subscription) {
+            await postForm("/notifications/unsubscribe", { endpoint: subscription.endpoint });
+            await subscription.unsubscribe();
+          }
+          this.state = "off";
+        } catch (err) {
+          console.warn("push unsubscribe", err);
+          this.failed = true;
+        } finally {
+          this.busy = false;
+        }
+      },
+    }));
+  });
+
   document.addEventListener("alpine:init", () => {
     window.Alpine.data("itemPicker", () => ({
       form: null,
@@ -350,14 +444,26 @@
 
   // ---- Keyboard ----------------------------------------------------------
 
-  // "/" jumps to the add item field, like search in many apps.
+  // "/" jumps to the add field, like search in many apps. Pages without one
+  // open the search instead, as Ctrl K (Cmd K) does everywhere.
   document.addEventListener("keydown", (event) => {
+    const searchLink = document.querySelector(".search-link");
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      if (!searchLink) return;
+      event.preventDefault();
+      searchLink.click();
+      return;
+    }
     if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
     const t = event.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const input = document.querySelector(".add-item .picker input");
-    if (!input) return;
+    if (!input && !searchLink) return;
     event.preventDefault();
+    if (!input) {
+      searchLink.click();
+      return;
+    }
     input.focus();
     input.select();
   });

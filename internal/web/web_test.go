@@ -29,6 +29,7 @@ type testApp struct {
 	store  *store.Store
 	server *httptest.Server
 	client *http.Client
+	web    *web.Server
 }
 
 func newApp(t *testing.T, cfg web.Config) *testApp {
@@ -59,7 +60,7 @@ func newApp(t *testing.T, cfg web.Config) *testApp {
 			return http.ErrUseLastResponse
 		},
 	}
-	return &testApp{t: t, store: st, server: ts, client: client}
+	return &testApp{t: t, store: st, server: ts, client: client, web: srv}
 }
 
 func newDevApp(t *testing.T) *testApp {
@@ -647,6 +648,8 @@ func TestEveryRouteIsScopedToMembers(t *testing.T) {
 		{"GET", "/households/1"},
 		{"POST", "/households/1/rename"},
 		{"POST", "/households/1/select"},
+		{"GET", "/households/1/search?q=ica"},
+		{"GET", "/households/1/week"},
 		{"POST", "/households/1/archive"},
 		{"POST", "/households/1/restore"},
 		{"POST", "/households/1/lists"},

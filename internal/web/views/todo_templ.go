@@ -879,7 +879,7 @@ func taskRow(t store.Task, today recur.Date, manual bool, up, down int64, now ti
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = taskMeta(t, today, false).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = taskMeta(t, today, t.ListName != "").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2718,7 +2718,7 @@ func deleteTaskCard(v TaskPageView) templ.Component {
 		var templ_7745c5c3_Var126 string
 		templ_7745c5c3_Var126, templ_7745c5c3_Err = templruntime.NewAttributeExpression(TodoURL(v.List.ID, "tasks", v.Task.ID, "delete")).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `todo.templ`, Line: 666, Col: 81}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `todo.templ`, Line: 666, Col: 80}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var126)
 		if templ_7745c5c3_Err != nil {
@@ -2731,7 +2731,7 @@ func deleteTaskCard(v TaskPageView) templ.Component {
 		var templ_7745c5c3_Var127 string
 		templ_7745c5c3_Var127, templ_7745c5c3_Err = templruntime.NewAttributeExpression("Ta bort " + v.Task.Title + "?").Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `todo.templ`, Line: 666, Col: 128}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `todo.templ`, Line: 666, Col: 127}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var127)
 		if templ_7745c5c3_Err != nil {
